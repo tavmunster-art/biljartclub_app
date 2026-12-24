@@ -1,0 +1,20 @@
+<header class="topbar">
+  <h1>🎱 Biljartclub</h1>
+  <nav class="tabs">
+    <a class="tab{% if active == 'matching' %} active{% endif %}" href="/coordinator">Matching</a>
+    <a class="tab{% if active == 'admin' %} active{% endif %}" href="/coordinator/admin">Administratie</a>
+    <a class="tab{% if active == 'overzichten' %} active{% endif %}" href="/ranking">Overzichten</a>
+  </nav>
+  <div class="topbar-links">
+    <a href="/help" target="_blank">Help</a>
+    <a href="/logout" id="clubLogout">Uitloggen</a>
+  </div>
+</header>
+<script src="/static/js/club_logout.js" defer></script>
+{% if active == 'overzichten' %}
+<nav class="subtabs">
+  <a class="subtab{% if sub == 'ranking' %} active{% endif %}" href="/ranking">Ranking</a>
+  <a class="subtab{% if sub == 'history' %} active{% endif %}" href="/history">Historie</a>
+  <a class="subtab{% if sub == 'dashboard' %} active{% endif %}" href="/dashboard">Dashboard</a>
+</nav>
+{% endif %}

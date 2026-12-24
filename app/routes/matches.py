@@ -303,6 +303,11 @@ def create_manual_match():
 @matches_bp.route("/manual/result", methods=["POST"])
 @coordinator_required
 def manual_result():
+    with MATCH_LOCK:
+        return _manual_result()
+
+
+def _manual_result():
 
     data = request.json
 
@@ -320,10 +325,13 @@ def manual_result():
     if not m:
         return {"error": "match niet gevonden"}
 
-    if m["status"] != "ready":
+    if m["status"] == "busy" and data.get("takeover") is not True:
+        return {"error": "Wedstrijd is geclaimd; open handmatige invoer opnieuw om deze over te nemen."}, 409
+
+    if m["status"] not in ("ready", "busy"):
         return {
             "error": f"match al verwerkt (status: {m['status']})"
-        }
+        }, 409
 
     total1 = data.get("total1", 0)
     total2 = data.get("total2", 0)
@@ -376,6 +384,7 @@ def manual_result():
     })
 
     m["status"] = "pending"
+    m["claimed_by"] = None
 
     return {"ok": True}
 
@@ -452,6 +461,11 @@ def claim_match():
 # =============================
 @matches_bp.route("/match/finish", methods=["POST"])
 def finish_match():
+    with MATCH_LOCK:
+        return _finish_match()
+
+
+def _finish_match():
     data = request.json
 
     validation_error = validate_non_negative_integers(

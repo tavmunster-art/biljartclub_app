@@ -1,92 +1,169 @@
 <!DOCTYPE html>
-<html>
+<html lang="nl">
 <head>
-<title>Tournooi</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toernooi - Beheer</title>
 <link rel="stylesheet" href="/static/css/tournament.css">
 </head>
 <body>
 
-<div class="topbar">
-  <h1>Tournooi</h1>
-  <a href="/coordinator">&larr; Terug naar coordinator</a>
-  <a href="/tournament/help" target="_blank">📘 Help</a>
-</div>
+<header class="topbar">
+  <h1>🎱 Toernooi</h1>
+  <nav class="tabs">
+    <a class="tab active" href="/tournament">Beheer</a>
+    <a class="tab" href="/tournament/play">Wedstrijden</a>
+  </nav>
+  <div class="topbar-links">
+    <a href="/tournament/help" target="_blank">Help</a>
+    <a href="/logout">Uitloggen</a>
+  </div>
+</header>
 
-<hr>
+<main class="page">
 
-<div class="container">
+{% with messages = get_flashed_messages(with_categories=true) %}
+  {% for category, message in messages %}
+    <div class="alert {{ 'alert-success' if category == 'success' else 'alert-error' }}" role="status">{{ message }}</div>
+  {% endfor %}
+{% endwith %}
 
-  <div class="column left-column">
-    <h2>Nieuw tournooi</h2>
+<div class="grid">
 
-    <form id="createForm">
-      <label>Naam<br>
-        <input type="text" id="tName" required>
-      </label><br><br>
+  <section class="card">
+    <h2>1. Deelnemers</h2>
+    <p class="hint">Als een geldige clubspelerslijst beschikbaar is, wordt de deelnemerslijst bij het starten vervangen. Voeg daarna eventuele extra deelnemers hieronder toe; bij de volgende start worden zij opnieuw verwijderd als ze niet in de clubspelerslijst staan.</p>
 
-      <label>Soort tournooi<br>
-        <select id="tGameType">
-          <option value="libre">Libre</option>
-          <option value="band">Band</option>
-        </select>
-      </label><br><br>
+    <div class="toolbar">
+      <input type="search" id="playerFilter" placeholder="Zoek speler…" aria-label="Zoek speler">
+      <button type="button" class="btn btn-small" onclick="selectAllPlayers(true)">Alles</button>
+      <button type="button" class="btn btn-small" onclick="selectAllPlayers(false)">Geen</button>
+    </div>
 
-      <label>Maximaal aantal beurten<br>
-        <input type="number" id="tMaxTurns" min="1" value="20" required>
-      </label><br><br>
+    <div class="players-box" id="playersBox">
+      {% for p in players %}
+      <label class="player-item">
+        <input type="checkbox" name="tplayers" value="{{ p }}">
+        <span>{{ p }}</span>
+      </label>
+      {% else %}
+      <p class="hint">Nog geen deelnemers. Voeg een speler toe of importeer een CSV.</p>
+      {% endfor %}
+    </div>
+    <p class="hint"><strong id="playerCount">0</strong> van {{ players|length }} geselecteerd</p>
 
-      <h3>Aanbevolen aantal beurten berekenen</h3>
-      <label>Totale tournooiduur (minuten)<br>
-        <input type="number" id="tDuration" min="1" value="180">
-      </label><br><br>
+    <details>
+      <summary>Extra deelnemer toevoegen</summary>
+      <form method="post" action="/players/add" class="form-row">
+        <input name="name" maxlength="100" placeholder="Naam" required>
+        <input name="avg_libre" type="number" min="0" step="0.01" value="0.5" aria-label="Libre moyenne" title="Libre moyenne" required>
+        <input name="avg_band" type="number" min="0" step="0.01" value="0.5" aria-label="Band moyenne" title="Band moyenne" required>
+        <button type="submit" class="btn">Toevoegen</button>
+      </form>
+    </details>
 
-      <label>Aantal tafels<br>
-        <input type="number" id="tNumTables" min="1" value="4">
-      </label><br><br>
+    <details>
+      <summary>Spelers importeren uit CSV</summary>
+      <form method="post" action="/players/import" enctype="multipart/form-data" class="form-row">
+        <input type="file" name="file" accept=".csv,text/csv" required>
+        <button type="submit" class="btn">Importeren</button>
+      </form>
+    </details>
+  </section>
 
-      <label>Gemiddelde beurtduur (seconden)<br>
-        <input type="number" id="tTurnSeconds" min="1" value="38">
-      </label><br><br>
+  <section class="card">
+    <h2>2. Toernooi instellen</h2>
 
-      <button type="button" onclick="estimateMaxTurns()">Bereken aanbevolen beurten</button>
-      <button type="button" onclick="acceptRecommendation()">Accepteer aanbeveling</button>
-      <div id="estimateMsg"></div>
+    <form id="createForm" onsubmit="return false;">
+      <div class="field-grid">
+        <label class="wide">Naam
+          <input type="text" id="tName" required>
+        </label>
+        <label>Soort
+          <select id="tGameType">
+            <option value="libre">Libre</option>
+            <option value="band">Band</option>
+          </select>
+        </label>
+        <label>Max. beurten
+          <input type="number" id="tMaxTurns" min="1" value="20" required>
+        </label>
+      </div>
 
-      <h3>Deelnemers</h3>
-      <div class="players-box">
-        {% for p in players %}
-        <label>
-          <input type="checkbox" name="tplayers" value="{{p}}">
-          {{p}}
-        </label><br>
-        {% endfor %}
-      </div><br>
+      <h3>Planning</h3>
+      <div class="field-grid">
+        <label>Duur (min.)
+          <input type="number" id="tDuration" min="1" value="180">
+        </label>
+        <label>Aantal tafels
+          <input type="number" id="tNumTables" min="1" value="4">
+        </label>
+        <label>Beurtduur (sec.)
+          <input type="number" id="tTurnSeconds" min="1" value="">
+        </label>
+        <label>Berekend (sec.)
+          <span class="inline">
+            <input type="number" id="tTurnSecondsCalculated" readonly value="">
+            <button type="button" class="btn btn-small" onclick="copyCalculatedTurnSeconds()">Overnemen</button>
+          </span>
+        </label>
+      </div>
 
-      <button type="button" onclick="createTournament()">Tournooi aanmaken</button>
+      <div class="actions">
+        <button type="button" class="btn" onclick="estimateMaxTurns()">Bereken aanbeveling</button>
+        <button type="button" class="btn btn-primary" onclick="acceptRecommendation()">Aanbeveling gebruiken</button>
+        <button type="button" class="btn btn-primary" onclick="createTournament()">Toernooi aanmaken</button>
+      </div>
+      <div id="estimateMsg" class="msg msg-ok"></div>
+      <div id="createMsg" class="msg msg-error"></div>
     </form>
+  </section>
 
-    <div id="createMsg" style="color:red; font-weight:bold;"></div>
-
-    <h2>Tournooien</h2>
-    <ul id="tournamentList">
+  <section class="card wide-card">
+    <h2>Toernooien</h2>
+    <ul class="tournament-list" id="tournamentList">
       {% for t in tournaments %}
       <li>
-        <a href="#" onclick="loadTournament({{t.id}}); return false;">
-          {{t.name}} ({{t.game_type}}, {{t.status}})
-        </a>
-        <button type="button" onclick="deleteTournament({{t.id}})">❌</button>
+        <div>
+          <strong>{{ t.name }}</strong>
+          <span class="badge">{{ t.game_type }}</span>
+          <span class="badge badge-{{ 'done' if t.status == 'done' else 'active' }}">{{ t.status }}</span>
+          {% if selected_tournament and selected_tournament.id == t.id %}<span class="badge badge-active">Gekozen</span>{% endif %}
+        </div>
+        <div>
+          <a class="btn btn-small btn-primary" href="/tournament/play?id={{ t.id }}">Wedstrijden</a>
+          <button type="button" class="btn btn-small btn-danger" onclick="deleteTournament({{ t.id }})">Verwijderen</button>
+        </div>
       </li>
+      {% else %}
+      <li class="hint">Nog geen toernooien.</li>
       {% endfor %}
     </ul>
-  </div>
+  </section>
 
-  <div class="column right-column">
-    <div id="tournamentDetail">
-      <p>Selecteer een tournooi.</p>
+  <section class="card wide-card">
+    <h2>Backup en rapportage</h2>
+    <p class="hint">Een backup bevat alle toernooien en deelnemers. Een rapport toont de actuele stand van het gekozen toernooi.</p>
+    {% if selected_tournament %}
+    <p>Gekozen toernooi: <strong>{{ selected_tournament.name }}</strong></p>
+    {% else %}
+    <p class="hint">Kies eerst een toernooi via de knop Wedstrijden om een rapport te maken.</p>
+    {% endif %}
+    <div class="actions">
+      <button type="button" class="btn" onclick="makeBackup()">Maak backup</button>
+      <button type="button" class="btn" id="reportButton" data-tournament-id="{{ selected_tournament.id if selected_tournament else '' }}" onclick="makeTournamentReport()" {% if not selected_tournament %}disabled{% endif %}>Maak rapport</button>
     </div>
-  </div>
+    <div id="reportList" class="report-list"></div>
+    <h3>Backup herstellen</h3>
+    <div class="inline">
+      <select id="backupList" aria-label="Backup kiezen"></select>
+      <button type="button" class="btn" onclick="restoreBackup()">Herstel backup</button>
+    </div>
+    <p id="backupReportMessage" class="msg" role="status"></p>
+  </section>
 
 </div>
+</main>
 
 <script src="/static/js/tournament.js"></script>
 </body>

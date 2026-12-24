@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toernooi - Uitloggen</title>
+<link rel="stylesheet" href="/static/css/tournament.css">
+</head>
+<body>
+<main class="page">
+  <section class="card">
+    {% if stopped %}
+    <h1>Uitgelogd</h1>
+    <p>De server wordt gestopt.</p>
+    {% else %}
+    <h1>Uitloggen</h1>
+    <p>Uitloggen stopt de server voor alle aangesloten gebruikers. Opgeslagen toernooien en resultaten blijven behouden.</p>
+    <form method="post" action="/logout" class="actions">
+      <button type="submit" class="btn btn-primary">Uitloggen en server stoppen</button>
+      <a class="btn" href="/tournament">Annuleren</a>
+    </form>
+    {% endif %}
+  </section>
+</main>
+</body>
+</html>

@@ -11,26 +11,32 @@ async function createMatches(){
         return;
     }
 
-    const res = await fetch("/matches/create", {
-        method:"POST",
-        headers: {"Content-Type":"application/json"},
-        body: JSON.stringify({players})
-    });
+    try {
+        const res = await fetch("/matches/create", {
+            method:"POST",
+            headers: {"Content-Type":"application/json"},
+            body: JSON.stringify({players})
+        });
+        const data = await res.json();
+        if(!res.ok || data.error){
+            alert(data.error || "Automatisch matchen mislukt");
+            return;
+        }
 
-    const data = await res.json();
-
-    if(data.unmatched && data.unmatched.length > 0){
-
-        sessionStorage.setItem(
-            "msg",
-            "Geen tegenstander voor (" +
-        data.unmatched.length +
-        "): " +
-        data.unmatched.join(", ")
-                );
+        if(data.unmatched.length > 0){
+            sessionStorage.setItem("msg", "Geen tegenstander gevonden voor: " + data.unmatched.join(", "));
+        } else {
+            sessionStorage.removeItem("msg");
+        }
+        location.reload();
+    } catch(error) {
+        alert("Automatisch matchen mislukt: controleer de verbinding met de server.");
     }
+}
 
-    location.reload();
+function dismissMatchingWarning(){
+    sessionStorage.removeItem("msg");
+    document.getElementById("matchingWarning").hidden = true;
 }
 
 async function approve(id){
@@ -59,7 +65,7 @@ function correctPending(id, total1, highRun1, total2, highRun2, turns){
     document.getElementById("c_high_run2").value = highRun2;
     document.getElementById("c_turns").value = turns;
 
-    document.getElementById("correctionModal").style.display = "block";
+    document.getElementById("correctionModal").style.display = "flex";
 }
 
 function closeCorrection(){
@@ -105,42 +111,41 @@ async function saveCorrection(){
 // DELETE
 async function deletePlayer(name){
 
-    if(!confirm("Verwijder speler: " + name + "?")) return;
+    if(!confirm("Verwijder speler " + name + " en alle resultaten van deze speler?")) return;
 
-    await fetch("/players/delete", {
+    const res = await fetch("/players/delete", {
         method:"POST",
         headers: {"Content-Type":"application/json"},
         body: JSON.stringify({name})
     });
 
+    const data = await res.json();
+    if(!res.ok || data.error){
+        alert(data.error || "Speler verwijderen mislukt");
+        return;
+    }
     location.reload();
 }
 
 
-function selectUsageMode(mode){
-    const newCheckbox = document.getElementById("modeNewPlayer");
-    const editCheckbox = document.getElementById("modeEditMoyenne");
-    const newPanel = document.getElementById("newPlayerPanel");
-    const editPanel = document.getElementById("editMoyennePanel");
+function filterPlayers(){
+    const q = document.getElementById("playerFilter").value.trim().toLowerCase();
+    document.querySelectorAll(".player-row").forEach(row => {
+        row.hidden = q !== "" && !row.dataset.name.includes(q);
+    });
+}
 
-    if(!newCheckbox || !editCheckbox || !newPanel || !editPanel){
-        return;
-    }
+function selectAllPlayers(checked){
+    document.querySelectorAll(".player-row:not([hidden]) input[name='players']")
+        .forEach(cb => cb.checked = checked);
+    updatePlayerCount();
+}
 
-    if(mode === "edit" && editCheckbox.checked){
-        newCheckbox.checked = false;
-    }
-
-    if(mode === "new" && newCheckbox.checked){
-        editCheckbox.checked = false;
-    }
-
-    newPanel.style.display = newCheckbox.checked ? "block" : "none";
-    editPanel.style.display = editCheckbox.checked ? "block" : "none";
-
-    if(editCheckbox.checked){
-        fillAverageInputs();
-    }
+function updatePlayerCount(){
+    const el = document.getElementById("playerCount");
+    if(!el) return;
+    const n = document.querySelectorAll('input[name="players"]:checked').length;
+    el.textContent = n + " geselecteerd";
 }
 
 
@@ -201,6 +206,7 @@ async function updatePlayerAverages(){
 
 // MANUAL
 let currentMatchId = null;
+let manualTakeover = false;
 
 // HANDMATIGE MATCH
 async function createManual(){
@@ -234,8 +240,10 @@ async function createManual(){
     location.reload();
 }
 
-function manualEntry(id){
+function manualEntry(id, claimed){
+    if(claimed && !confirm("Deze wedstrijd is door een teller geclaimd. Handmatige invoer neemt de wedstrijd over; de teller kan geen uitslag meer insturen. Doorgaan?")) return;
     currentMatchId = id;
+    manualTakeover = claimed;
 
     document.getElementById("m_total1").value = "";
     document.getElementById("high_run1").value = "";
@@ -243,7 +251,7 @@ function manualEntry(id){
     document.getElementById("high_run2").value = "";
     document.getElementById("m_turns").value = "";
 
-    document.getElementById("manualModal").style.display = "block";
+    document.getElementById("manualModal").style.display = "flex";
 }
 
 function closeManual(){
@@ -268,6 +276,7 @@ async function saveManual(){
             headers: {"Content-Type":"application/json"},
             body: JSON.stringify({
                 match_id: currentMatchId,
+                takeover: manualTakeover,
                 total1: t1,
                 total2: t2,
                 turns: tr,
@@ -298,10 +307,13 @@ async function saveManual(){
 
 async function loadTurns(){
 
+    const input = document.getElementById("turnsInput");
+    if(!input) return;
+
     const res = await fetch("/settings/get");
     const data = await res.json();
 
-    document.getElementById("turnsInput").value = data.turns;
+    input.value = data.turns;
 }
 
 async function saveTurns(){
@@ -366,12 +378,17 @@ async function makeBackup(){
 }
 
 async function loadBackups(){
+    const list = document.getElementById("backupList");
+    if(!list) return;
+
     const res = await fetch("/backup/list");
     const data = await res.json();
 
-    backupList.innerHTML = "";
+    list.innerHTML = "";
     data.files.forEach(f=>{
-        backupList.innerHTML += `<option>${f}</option>`;
+        const opt = document.createElement("option");
+        opt.textContent = f;
+        list.appendChild(opt);
     });
 }
 
@@ -415,9 +432,11 @@ async function generateReport(){
 }
 
 async function loadReports(){
+    const reportList = document.getElementById("reportList");
+    if(!reportList) return;
+
     const res = await fetch("/reports/list");
     const data = await res.json();
-    const reportList = document.getElementById("reportList");
 
     reportList.innerHTML = "";
     data.files.forEach(file => {
@@ -461,7 +480,8 @@ window.onload = function(){
 
     loadBackups();
     loadReports();
-    selectUsageMode("new");
+    fillAverageInputs();
+    updatePlayerCount();
 
     // ==============================
     // MELDINGEN
@@ -469,11 +489,9 @@ window.onload = function(){
 
     const msg = sessionStorage.getItem("msg");
 
-    if(msg){
-
-        document.getElementById("msg").innerText = msg;
-
-        sessionStorage.removeItem("msg");
+    if(msg && document.getElementById("matchingWarning")){
+        document.getElementById("msg").textContent = msg;
+        document.getElementById("matchingWarning").hidden = false;
     }
 
     // ==============================
@@ -527,17 +545,6 @@ window.onload = function(){
     }
 }
 
-async function shutdownServer(){
-
-    if(!confirm("Server afsluiten?")) return;
-
-    await fetch("/shutdown", {
-        method:"POST"
-    });
-
-    alert("Server wordt afgesloten");
-}
-
 // AUTO REFRESH
 
 let lastActivity = Date.now();
@@ -554,12 +561,17 @@ document.addEventListener("click", () => {
 // auto refresh alleen bij inactiviteit
 setInterval(() => {
 
-    // popup open?
-    const modal =
-        document.getElementById("manualModal");
-
-    if(modal && modal.style.display === "block"){
+    // alleen het matching-scherm ververst zichzelf
+    if(!document.getElementById("matchesBoard")){
         return;
+    }
+
+    // popup open?
+    for(const id of ["manualModal", "correctionModal"]){
+        const modal = document.getElementById(id);
+        if(modal && modal.style.display === "flex"){
+            return;
+        }
     }
 
     // laatste activiteit minder dan 10 sec geleden?

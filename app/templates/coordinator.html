@@ -1,344 +1,160 @@
 <!DOCTYPE html>
-<html>
+<html lang="nl">
 <head>
-<title>Coordinator</title>
-
-<link rel="stylesheet" href="/static/css/coordinator.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biljartclub - Matching</title>
+<link rel="stylesheet" href="/static/css/tournament.css">
+<link rel="stylesheet" href="/static/css/club.css">
 </head>
-
 <body>
 
-<div style="position: absolute; top: 10px; right: 10px; background: #f0f0f0; padding: 10px 15px; border: 1px solid #ccc; border-radius: 5px; font-family: monospace; font-size: 14px;">
-  <strong>Server IP:</strong> {{server_ip}}:5000
+{% set active = 'matching' %}
+{% include '_club_nav.html' %}
+
+<main class="page">
+
+  <section class="card datebar">
+    <label class="inline-label">Datum speeldag
+      <input type="date" id="manualDate">
+    </label>
+    <span class="hint">Server: <strong>{{ server_ip }}:{{ server_port }}</strong> &middot; open <code>/teller</code> op de tablet voor de teller</span>
+  </section>
+
+  <div id="matchingWarning" class="alert alert-error matching-warning" role="alert" hidden>
+    <span id="msg"></span>
+    <button type="button" class="btn btn-small" onclick="dismissMatchingWarning()">Sluiten</button>
+  </div>
+
+  <div class="grid">
+
+    <section class="card">
+      <h2>Aanwezige spelers</h2>
+      <p class="hint">Selecteer wie er speelt. Tussen haakjes de te maken caramboles (Libre / Band).</p>
+      <div class="toolbar">
+        <input type="search" id="playerFilter" placeholder="Zoek speler…" oninput="filterPlayers()">
+        <button type="button" class="btn btn-small" onclick="selectAllPlayers(true)">Alles</button>
+        <button type="button" class="btn btn-small" onclick="selectAllPlayers(false)">Geen</button>
+      </div>
+      <div class="players-box">
+        <form id="playersForm">
+          {% for p in players %}
+          <div class="player-row" data-name="{{ p.name|lower }}">
+            <label class="player-item">
+              <input type="checkbox" name="players" value="{{ p.name }}" onchange="updatePlayerCount()">
+              <span>{{ p.name }} <small>(L: {{ p.target_libre }} | B: {{ p.target_band }})</small></span>
+            </label>
+          </div>
+          {% endfor %}
+        </form>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" onclick="createMatches()">Maak automatische matches</button>
+        <span class="hint" id="playerCount"></span>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Handmatige match</h2>
+      <div class="field-grid">
+        <label>Speler 1
+          <select id="p1">{% for p in players %}<option value="{{ p.name }}">{{ p.name }}</option>{% endfor %}</select>
+        </label>
+        <label>Speler 2
+          <select id="p2">{% for p in players %}<option value="{{ p.name }}">{{ p.name }}</option>{% endfor %}</select>
+        </label>
+        <label class="wide">Spelsoort
+          <select id="gameType">
+            <option value="libre">Libre</option>
+            <option value="band">Band</option>
+          </select>
+        </label>
+      </div>
+      <div class="actions">
+        <button type="button" class="btn btn-primary" onclick="createManual()">Maak match</button>
+      </div>
+    </section>
+
+  </div>
+
+  <section class="card">
+    <h2>Te bevestigen resultaten</h2>
+    {% if not pending %}<p class="hint">Geen resultaten om te bevestigen.</p>{% endif %}
+    <div class="match-cards">
+      {% for r in pending %}
+      <div class="mcard">
+        <div class="mcard-title">{{ r.player1 }} <span class="vs">vs</span> {{ r.player2 }}</div>
+        <div class="mcard-score">{{ r.total1 }} - {{ r.total2 }}</div>
+        <div class="hint">HS {{ r.high_run1 }} - {{ r.high_run2 }} &middot; {{ r.turns }} beurten &middot; {{ r.game_type|upper }}</div>
+        <div class="match-actions">
+          <button class="btn btn-primary btn-small" onclick="approve('{{ r.match_id }}')">Bevestigen</button>
+          <button class="btn btn-small" onclick="correctPending('{{ r.match_id }}', {{ r.total1 }}, {{ r.high_run1 }}, {{ r.total2 }}, {{ r.high_run2 }}, {{ r.turns }})">Corrigeren</button>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section class="card" id="matchesBoard">
+    <h2>Actieve wedstrijden</h2>
+    {% if not matches %}<p class="hint">Nog geen wedstrijden aangemaakt.</p>{% endif %}
+    <div class="match-cards">
+      {% for m in matches %}
+      <div class="mcard{% if m.status == 'finished' %} done{% endif %}">
+        <div class="mcard-title">{{ m.player1 }} <span class="vs">vs</span> {{ m.player2 }}</div>
+        <div class="hint">{{ m.game_type|upper }}</div>
+        {% if m.status == 'finished' %}
+        <div class="winner">🏆 {{ m.winner }}</div>
+        {% else %}
+        {% if m.status == 'ready' %}<span class="badge badge-done">Beschikbaar</span>
+        {% elif m.status == 'busy' %}<span class="badge badge-active">Bezig</span>{% endif %}
+        {% if m.status in ['ready', 'busy'] %}
+        <div class="match-actions">
+          <button class="btn btn-small" onclick="manualEntry('{{ m.id }}', {{ (m.status == 'busy')|tojson }})">Handmatig</button>
+        </div>
+        {% endif %}
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+
+</main>
+
+<div id="correctionModal" class="modal">
+  <div class="modal-box">
+    <h2>Resultaat corrigeren</h2>
+    <div class="field-grid">
+      <label>Caramboles speler 1<input id="c_total1" type="number" min="0" step="1"></label>
+      <label>Hoogste serie speler 1<input id="c_high_run1" type="number" min="0" step="1"></label>
+      <label>Caramboles speler 2<input id="c_total2" type="number" min="0" step="1"></label>
+      <label>Hoogste serie speler 2<input id="c_high_run2" type="number" min="0" step="1"></label>
+      <label class="wide">Aantal beurten<input id="c_turns" type="number" min="1" step="1"></label>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" onclick="saveCorrection()">Opslaan correctie</button>
+      <button class="btn" onclick="closeCorrection()">Annuleren</button>
+    </div>
+  </div>
 </div>
 
-<div style="display:flex; gap:10px; align-items:center; margin-bottom:15px;">
-<h1>Coordinator</h1>
-<div style="
-display:flex;
-align-items:center;
-gap:10px;
-margin-left:20px;
-">
-
-<label style="font-weight:bold;">
-Datum:
-</label>
-
-<input
-type="date"
-id="manualDate"
-style="
-font-size:16px;
-padding:6px;
-"
->
-
-</div>
-
-<a href="/tournament" style="margin-left:20px; font-weight:bold;">🏆 Tournooi</a>
-
-<button onclick="shutdownServer()"
-style="
-background:red;
-color:white;
-font-size:18px;
-padding:10px 14px;
-border:none;
-border-radius:10px;
-cursor:pointer;
-">
-🛑 Stop Server
-</button>
-
-</div>
-
-<hr>
-
-<div id="msg" style="color:red; font-weight:bold;"></div>
-
-<div class="container">
-
-<!-- ================= LINKS ================= -->
-<div class="column left-column">
-
-<h2>Matching Spelers</h2> 
-
-<h3>Aanwezig-Caramboles-Verwijder uit DB</h3>
-
-<div class="players-box">
-<form id="playersForm">
-
-{% for p in players %}
-<label>
-<input type="checkbox" name="players" value="{{p.name}}">
-{{p.name}} (L: {{p.target_libre}} | B: {{p.target_band}})
-</label>
-
-<button type="button" onclick="deletePlayer('{{p.name}}')">❌</button>
-
-<br>
-{% endfor %}
-
-</form>
-</div>
-
-<button onclick="createMatches()">Maak automatische matches</button>
-
-<h3>Handmatige match</h3>
-
-<select id="p1">
-{% for p in players %}
-<option value="{{p.name}}">{{p.name}}</option>
-{% endfor %}
-</select>
-
-<select id="p2">
-{% for p in players %}
-<option value="{{p.name}}">{{p.name}}</option>
-{% endfor %}
-</select>
-
-<select id="gameType">
-<option value="libre">Libre</option>
-<option value="band">Band</option>
-</select>
-
-<br>
-<button onclick="createManual()">Maak match</button>
-
-</div>
-
-
-<!-- ================= MIDDEN ================= -->
-<div class="column">
-
-<h2>Gebruik</h2>
-
-<p style="margin-top:0; color:#444;">
-Na backup-herstel kan je hier moyennes handmatig corrigeren zodat te maken caramboles klopt met de gewenste situatie.
-</p>
-
-<label style="display:block; margin-bottom:6px;">
-<input type="checkbox" id="modeNewPlayer" onclick="selectUsageMode('new')">
-Nieuwe speler invoeren
-</label>
-
-<label style="display:block; margin-bottom:10px;">
-<input type="checkbox" id="modeEditMoyenne" onclick="selectUsageMode('edit')">
-Moyenne wijzigen
-</label>
-
-<div id="newPlayerPanel">
-<h3>Nieuwe speler</h3>
-
-<form method="POST" action="/players/add">
-<input name="name" placeholder="Naam speler" required>
-<input name="avg_libre" type="number" min="0" step="0.01" placeholder="Libre moyenne" required>
-<input name="avg_band" type="number" min="0" step="0.01" placeholder="Band moyenne" required>
-<button type="submit">Toevoegen</button>
-</form>
-</div>
-
-<div id="editMoyennePanel" style="display:none;">
-<h3>Moyenne wijzigen</h3>
-
-<select id="avgPlayerSelect" onchange="fillAverageInputs()">
-{% for p in players %}
-<option value="{{p.name}}" data-libre="{{p.avg_libre}}" data-band="{{p.avg_band}}">{{p.name}}</option>
-{% endfor %}
-</select><br>
-
-<input id="editAvgLibre" type="number" min="0" step="0.01" placeholder="Libre moyenne"><br>
-<input id="editAvgBand" type="number" min="0" step="0.01" placeholder="Band moyenne"><br>
-<button onclick="updatePlayerAverages()">Opslaan moyenne</button>
-</div>
-
-<br>
-
-<h3>Overzichten</h3>
-
-<div class="menu-buttons">
-
-<a href="/history">
-<button class="big-button">📜 Historie</button>
-</a>
-
-<a href="/ranking">
-<button class="big-button">🏆 Ranking</button>
-</a>
-
-<a href="/dashboard">
-<button class="big-button">📊 Dashboard</button>
-</a>
-
-</div>
-
-</div>
-
-
-<!-- ================= RECHTS ================= -->
-<div class="column">
-
-<h2>Administratie</h2>
-
-<h3>Instellingen</h3>
-
-Max beurten:<br>
-<input id="turnsInput" type="number" min="0" step="1">
-<button onclick="saveTurns()">Opslaan</button>
-
-<h3>Coordinator-wachtwoord</h3>
-<input id="currentPassword" type="password" placeholder="Huidig wachtwoord"><br>
-<input id="newPassword" type="password" placeholder="Nieuw wachtwoord"><br>
-<input id="confirmPassword" type="password" placeholder="Herhaal nieuw wachtwoord"><br>
-<button onclick="changePassword()">Wachtwoord wijzigen</button>
-
-<hr>
-
-<a href="/help"><button>Gebruiksaanwijzing</button></a>
-
-<h3>Backup & Rapport</h3>
-
-<button onclick="makeBackup()">Maak backup</button>
-<button onclick="generateReport()">Maak rapport</button>
-<div id="reportList"></div>
-
-<br><br>
-
-<select id="backupList"></select><br>
-<button onclick="restoreBackup()">Herstel backup</button>
-
-<hr>
-
-<button onclick="closeSeason()">Seizoen afsluiten</button>
-
-</div>
-
-</div>
-
-
-<!-- ================= MATCHES ================= -->
-<hr>
-
-<h2>Te bevestigen resultaten</h2>
-
-<div class="pending-grid">
-
-{% for r in pending %}
-<div class="card">
-
-<div>
-{{r.player1}} vs {{r.player2}}
-
-HS:
-{{r.high_run1}}
--
-{{r.high_run2}}
-</div>
-
-<div style="margin-top:10px; font-size:20px; font-weight:bold;">
-{{r.total1}} - {{r.total2}}
-</div>
-
-<div>
-{{r.turns}} beurten
-</div>
-
-<div>
-{{r.game_type|upper}}
-</div>
-
-<button onclick="approve('{{r.match_id}}')">
-Bevestigen
-</button>
-
-<button onclick="correctPending('{{r.match_id}}', {{r.total1}}, {{r.high_run1}}, {{r.total2}}, {{r.high_run2}}, {{r.turns}})">
-Corrigeren
-</button>
-
-</div>
-{% endfor %}
-</div>
-
-
-<hr>
-
-<h2>Actieve wedstrijden</h2>
-
-<div class="matches">
-
-{% for m in matches %}
-<div class="card {% if m.status == 'finished' %}finished{% endif %}">
-
-<div style="font-weight:bold; margin-bottom:8px;">
-{{m.player1}} vs {{m.player2}}
-</div>
-
-<div>
-{{m.game_type|upper}}
-</div>
-
-{% if m.status == "finished" %}
-<div class="winner">🏆 {{m.winner}}</div>
-{% else %}
-{% if m.status == "ready" %}
-<div>🟢 Beschikbaar</div>
-{% elif m.status == "busy" %}
-<div>🟠 Bezig</div>
-{% elif m.status == "finished" %}
-<div class="winner">🏆 {{m.winner}}</div>
-{% endif %}
-
-<button onclick="manualEntry('{{m.id}}')">Handmatig</button>
-{% endif %}
-
-</div>
-{% endfor %}
-
-</div>
-
-<div id="correctionModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5);">
-
-<div style="background:white; width:300px; margin:100px auto; padding:20px; border-radius:10px;">
-
-<h3>Resultaat corrigeren</h3>
-
-<input id="c_total1" type="number" min="0" step="1" placeholder="Caramboles speler 1"><br><br>
-<input id="c_high_run1" type="number" min="0" step="1" placeholder="Hoogste serie speler 1"><br><br>
-<input id="c_total2" type="number" min="0" step="1" placeholder="Caramboles speler 2"><br><br>
-<input id="c_high_run2" type="number" min="0" step="1" placeholder="Hoogste serie speler 2"><br><br>
-<input id="c_turns" type="number" min="1" step="1" placeholder="Aantal beurten"><br><br>
-
-<button onclick="saveCorrection()">Opslaan correctie</button>
-<button onclick="closeCorrection()">Annuleren</button>
-
-</div>
-</div>
-
-
-<!-- ================= MODAL ================= -->
-
-<div id="manualModal" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.5);">
-
-<div style="background:white; width:300px; margin:100px auto; padding:20px; border-radius:10px;">
-
-<h3>Handmatige invoer</h3>
-
-<input id="m_total1" type="number" min="0" step="1" placeholder="Caramboles speler 1"><br><br>
-<input id="high_run1" type="number" min="0" placeholder="Hoogste serie speler 1"><br><br>
-<input id="m_total2" type="number" min="0" step="1" placeholder="Caramboles speler 2"><br><br>
-<input id="high_run2" type="number" min="0" placeholder="Hoogste serie speler 2"><br><br>
-<input id="m_turns" type="number" min="0" step="1" placeholder="Aantal beurten"><br><br>
-
-<button onclick="saveManual()">Opslaan</button>
-<button onclick="closeManual()">Annuleren</button>
-
-</div>
+<div id="manualModal" class="modal">
+  <div class="modal-box">
+    <h2>Handmatige invoer</h2>
+    <div class="field-grid">
+      <label>Caramboles speler 1<input id="m_total1" type="number" min="0" step="1"></label>
+      <label>Hoogste serie speler 1<input id="high_run1" type="number" min="0"></label>
+      <label>Caramboles speler 2<input id="m_total2" type="number" min="0" step="1"></label>
+      <label>Hoogste serie speler 2<input id="high_run2" type="number" min="0"></label>
+      <label class="wide">Aantal beurten<input id="m_turns" type="number" min="0" step="1"></label>
+    </div>
+    <div class="actions">
+      <button class="btn btn-primary" onclick="saveManual()">Opslaan</button>
+      <button class="btn" onclick="closeManual()">Annuleren</button>
+    </div>
+  </div>
 </div>
 
 <script src="/static/js/coordinator.js"></script>
-
-
 </body>
 </html>

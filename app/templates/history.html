@@ -1,23 +1,25 @@
 <!DOCTYPE html>
-<html>
+<html lang="nl">
 <head>
-<title>Historie</title>
-<link rel="stylesheet" href="/static/css/history.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biljartclub - Historie</title>
+<link rel="stylesheet" href="/static/css/tournament.css">
+<link rel="stylesheet" href="/static/css/club.css">
 </head>
 <body>
-
-<h1>Historie</h1>
-
-<h2>Libre</h2>
-<table id="libre"></table>
-
-<h2>Band</h2>
-<table id="band"></table>
-
+{% set active = 'overzichten' %}{% set sub = 'history' %}
+{% include '_club_nav.html' %}
+<main class="page">
+  <section class="card">
+    <h2>Libre</h2>
+    <div class="table-wrap"><table id="libre" class="standings"></table></div>
+  </section>
+  <section class="card">
+    <h2>Band</h2>
+    <div class="table-wrap"><table id="band" class="standings"></table></div>
+  </section>
+</main>
 <script src="/static/js/history.js"></script>
-
-<br>
-<a href="/">Terug</a>
-
 </body>
 </html>

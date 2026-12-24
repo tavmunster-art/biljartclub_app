@@ -1,25 +1,25 @@
 <!DOCTYPE html>
-<html>
+<html lang="nl">
 <head>
-<title>Ranking</title>
-<link rel="stylesheet" href="/static/css/ranking.css">
-
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biljartclub - Ranking</title>
+<link rel="stylesheet" href="/static/css/tournament.css">
+<link rel="stylesheet" href="/static/css/club.css">
 </head>
-
 <body>
-
-<h1>Ranking</h1>
-
-<h2>Libre</h2>
-<table id="libre"></table>
-
-<h2>Band</h2>
-<table id="band"></table>
-
+{% set active = 'overzichten' %}{% set sub = 'ranking' %}
+{% include '_club_nav.html' %}
+<main class="page">
+  <section class="card">
+    <h2>Libre</h2>
+    <div class="table-wrap"><table id="libre" class="standings sortable"></table></div>
+  </section>
+  <section class="card">
+    <h2>Band</h2>
+    <div class="table-wrap"><table id="band" class="standings sortable"></table></div>
+  </section>
+</main>
 <script src="/static/js/ranking.js"></script>
-
-<br>
-<a href="/">Terug</a>
-
 </body>
 </html>

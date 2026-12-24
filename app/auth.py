@@ -5,8 +5,8 @@ import tempfile
 from functools import wraps
 from pathlib import Path
 
-from flask import jsonify, redirect, request, session, url_for
-from app.paths import BASE_DIR, USER_DATA_DIR
+from flask import current_app, jsonify, redirect, request, session, url_for
+from app.paths import BASE_DIR, USER_DATA_DIR, _copy_if_missing
 
 
 AUTH_DIR = USER_DATA_DIR
@@ -40,6 +40,7 @@ def _read_with_legacy_fallback(primary_path, filename):
         legacy_path = os.path.join(legacy_dir, filename)
         value = _read_existing_text_file(legacy_path)
         if value:
+            _copy_if_missing(legacy_path, primary_path)
             return value
 
     return ""
@@ -116,7 +117,12 @@ def coordinator_required(view):
             return view(*args, **kwargs)
 
         if request.method == "GET":
-            return redirect(url_for("main.login", next=request.path))
+            login_endpoint = (
+                "tournament.tournament_login"
+                if "tournament" in current_app.blueprints
+                else "main.login"
+            )
+            return redirect(url_for(login_endpoint, next=request.path))
 
         return jsonify({"error": "coordinator login vereist"}), 401
 

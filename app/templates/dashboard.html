@@ -1,49 +1,40 @@
 <!DOCTYPE html>
-<html>
+<html lang="nl">
 <head>
-<title>Dashboard</title>
-<link rel="stylesheet" href="/static/css/dashboard.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biljartclub - Dashboard</title>
+<link rel="stylesheet" href="/static/css/tournament.css">
+<link rel="stylesheet" href="/static/css/club.css">
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
 </head>
-
 <body>
+{% set active = 'overzichten' %}{% set sub = 'dashboard' %}
+{% include '_club_nav.html' %}
+<main class="page">
 
-<h1>Dashboard</h1>
+  <section class="card">
+    <div class="filters">
+      <label>Van<input type="date" id="from"></label>
+      <label>Tot<input type="date" id="to"></label>
+      <label>Speler<select id="playerSelect"></select></label>
+      <button class="btn btn-primary" onclick="load()">Filter</button>
+    </div>
+    <div id="avgText" class="avg-box">Geen data</div>
+  </section>
 
-<div class="controls">
+  <div class="charts">
+    <section class="card chart-box">
+      <h2>Libre</h2>
+      <canvas id="libreChart"></canvas>
+    </section>
+    <section class="card chart-box">
+      <h2>Band</h2>
+      <canvas id="bandChart"></canvas>
+    </section>
+  </div>
 
-Van: <input type="date" id="from">
-Tot: <input type="date" id="to">
-
-<select id="playerSelect"></select>
-
-<button onclick="load()">Filter</button>
-
-</div>
-
-<div class="card">
-<div id="avgText" class="avg-box">Geen data</div>
-</div>
-
-<div class="charts">
-
-<div class="card chart-box">
-<h3>Libre</h3>
-<canvas id="libreChart"></canvas>
-</div>
-
-<div class="card chart-box">
-<h3>Band</h3>
-<canvas id="bandChart"></canvas>
-</div>
-
-</div>
-
+</main>
 <script src="/static/js/dashboard.js"></script>
-
-<br>
-<a href="/">Terug</a>
-
 </body>
 </html>

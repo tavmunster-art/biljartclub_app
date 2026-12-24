@@ -1,0 +1,122 @@
+/* Extra stijlen voor de club-app; bouwt voort op tournament.css (zelfde look-and-feel). */
+
+.subtabs {
+    display: flex;
+    gap: 6px;
+    padding: 10px 24px;
+    background: #fff;
+    border-bottom: 1px solid var(--line);
+}
+
+.subtab {
+    padding: 6px 16px;
+    border-radius: 999px;
+    color: var(--muted);
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.subtab:hover { background: #f1f5f3; }
+.subtab.active { background: var(--primary); color: #fff; }
+
+.datebar { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.datebar .inline-label { display: flex; align-items: center; gap: 10px; }
+.datebar input[type="date"] { width: auto; margin: 0; }
+
+.matching-warning { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.matching-warning[hidden] { display: none; }
+
+.player-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.player-row[hidden] { display: none; }
+.player-row .player-item { flex: 1; }
+.player-item small { color: var(--muted); }
+
+.icon-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    padding: 4px 8px;
+    border-radius: 6px;
+}
+
+.icon-btn:hover { background: #fdecea; color: var(--danger); }
+
+.match-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+
+.mcard {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 14px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: #fafbfc;
+}
+
+.mcard.done { background: #f0f7f3; border-color: #cfe5d8; }
+.mcard-title { font-weight: 700; }
+.mcard-score { font-size: 1.5rem; font-weight: 700; }
+.mcard .vs { font-weight: 400; }
+.mcard .match-actions { margin-top: auto; padding-top: 6px; }
+.mcard .badge { align-self: flex-start; }
+.winner { color: var(--primary); font-weight: 700; }
+
+.modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    z-index: 10;
+    align-items: center;
+    justify-content: center;
+    padding: 16px;
+    background: rgba(16, 24, 40, 0.5);
+}
+
+.modal-box {
+    width: 100%;
+    max-width: 420px;
+    padding: 22px;
+    border-radius: var(--radius);
+    background: #fff;
+    box-shadow: 0 10px 30px rgba(16, 24, 40, 0.25);
+}
+
+.modal-box h2 { margin: 0 0 14px; font-size: 1.15rem; }
+
+.report-list a { display: block; margin: 4px 0; }
+.danger-zone { border-color: #f0b8b3; }
+
+.admin-group {
+    margin: 0 0 14px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: #fff;
+    box-shadow: 0 1px 3px rgba(16, 24, 40, 0.06);
+}
+.admin-group summary { padding: 16px 20px; }
+.admin-group summary h2 { display: inline; margin: 0; font-size: 1.1rem; }
+.admin-group summary:focus-visible { outline: 2px solid var(--primary); outline-offset: -3px; border-radius: var(--radius); }
+.admin-content { padding: 0 20px 20px; }
+.admin-grid { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
+.admin-page input[type="password"] {
+    width: 100%;
+    padding: 9px 11px;
+    border: 1px solid #c8d0d8;
+    border-radius: 8px;
+    background: #fff;
+}
+
+.filters { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; }
+.filters label { min-width: 150px; }
+.filters .btn { margin-bottom: 1px; }
+.avg-box { margin-top: 14px; font-size: 1.1rem; font-weight: 700; }
+
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 20px; }
+.chart-box { margin-bottom: 0; }
+.chart-box canvas { width: 100% !important; height: 300px !important; }
+
+table.standings th[onclick] { cursor: pointer; }
+table.standings th[onclick]:hover { color: var(--primary); }
+table.standings tr:hover td { background: #f1f5f3; }

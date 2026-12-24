@@ -1,387 +1,136 @@
+# Biljartclub-app
 
-# Biljart Club App
+De biljartclub-app ondersteunt een clubcompetitie Libre en Band: van het
+selecteren van spelers en maken van wedstrijden tot het tellen, bevestigen en
+bekijken van resultaten. De app draait op een computer in het lokale netwerk;
+tellers kunnen via hun telefoon, tablet of laptop meedoen.
 
-## Overview
+De afzonderlijke toernooi-app heeft een eigen database en wordt beschreven in
+[README_TOERNOOI.md](README_TOERNOOI.md).
 
-The Biljart Club App is a local-network web application for managing and registering billiards competitions.
+## Windows: installeren en starten
 
-The application supports:
+1. Download de
+   [installer voor de club-app](https://github.com/tavmunster-art/biljartclub_app/raw/refs/heads/individual-apps/installer/BiljartClubAppSetup.exe)
+   en voer die uit.
+2. Laat het coördinatorwachtwoord aan het einde van de installatie tonen en
+   bewaar het. Het staat ook in `C:\BiljartClub\ClubApp\coordinator.password`.
+3. Start de **Biljartclub-app** en log in. De lokale browser opent op
+   `http://127.0.0.1:5000`.
 
-- Libre and Cushion/Band games
-- Automatic and manual match creation
-- Mobile score keeping for multiple tables
-- Live match status tracking
-- Rankings and historical statistics
-- Season reports and database backups
-- Coordinator approval workflow for match results
+De installer vraagt Windows-beheerdersrechten. De club- en toernooi-app hebben
+eigen installatie- en verwijdervermeldingen en kunnen naast elkaar draaien.
+Gegevens uit een eerdere installatie worden waar mogelijk gekopieerd zonder
+bestaande nieuwe bestanden of de oude installatie te overschrijven.
 
-The system is designed for use inside a billiards club using:
+## De club-app gebruiken
 
-- Local WiFi
-- A personal hotspot
-- A laptop as server
-- Phones/tablets as scorekeeping devices
+### Matching
 
-The app is optimized for practical club use with minimal network traffic and a simple touchscreen interface.
+- Kies de speeldatum en selecteer de aanwezige spelers.
+- Maak automatisch wedstrijden of stel handmatig een wedstrijd tussen twee
+  spelers samen. Automatische matching probeert herhaalde ontmoetingen te
+  beperken en maakt per koppeling een Libre- en een Bandpartij. Spelers zonder
+  tegenstander worden gemeld.
+- Volg actieve wedstrijden en controleer ontvangen uitslagen. De coördinator
+  kan uitslagen corrigeren en bevestigen voordat ze definitief worden opgeslagen.
+- Is een uitslag op papier geteld of valt de verbinding weg, dan kan de
+  coördinator deze handmatig invoeren. Ook een geclaimde wedstrijd kan na
+  bevestiging worden overgenomen; de teller kan daarna geen uitslag meer
+  insturen.
 
----
+### Administratie
 
-# Features
+Open de gewenste uitklapbare rubriek:
 
-## Coordinator Functions
+- **Speler administratie**: spelers toevoegen, Libre- en Bandmoyennes wijzigen
+  of spelers verwijderen. Bij verwijderen worden ook de resultaten van die
+  speler verwijderd.
+- **Rapportage**: een clubdagbackup en tussenrapport maken, een backup
+  herstellen of het seizoen afsluiten.
+- **Instellingen**: het maximumaantal beurten en het coördinatorwachtwoord
+  instellen.
 
-- Select active players
-- Automatically generate matches
-- Manually create matches
-- Configure maximum turns per match
-- Approve match results before saving to database
-- Enter paper results manually when needed
-- Create backups
-- Restore backups
-- Generate PDF reports
-- Close a season and update starting averages
+Een tussenrapport bevat de resultaten van het lopende seizoen. Seizoen afsluiten
+maakt eerst een rapport en backup, werkt de startmoyennes bij en verwijdert daarna
+de seizoensresultaten. Dit kan niet zolang er actieve of wachtende wedstrijden
+zijn. Resultaten kunnen via de backup worden teruggezet.
 
-## Scorekeeper / Teller Functions
+### Overzichten
 
-- View available matches
-- Claim a match for scoring
-- Register caramboles per turn
-- Enter series scores
-- Undo the last turn
-- Finish matches
-- Send results to the coordinator for approval
+Bekijk de **ranking**, **historie** en het **dashboard** met grafieken. Het
+dashboard laadt Chart.js via internet; zonder verbinding kunnen de grafieken
+ontbreken.
 
-## Competition Features
+### Tellen op een ander apparaat
 
-- Smart automatic pairing algorithm
-- Attempts to prevent players meeting more than twice per season
-- Handles uneven numbers of players
-- Tracks averages, points, rankings and match history
+1. Verbind de computer en de apparaten van tellers met hetzelfde lokale
+   wifi-netwerk of dezelfde hotspot.
+2. Open op elk tellerapparaat `http://<server-ip>:5000/teller`. Het lokale
+   serveradres staat op het scherm **Matching**. `127.0.0.1` werkt alleen op
+   de computer waarop de app draait.
+3. Kies en claim een beschikbare wedstrijd, tel de caramboles en stuur het
+   resultaat naar de coördinator ter bevestiging.
 
----
+Gebruik een vertrouwd netwerk; op een gastnetwerk kan apparaat-isolatie de
+verbinding blokkeren.
 
-# Why This Project Is Useful
+## Uitloggen en gegevens
 
-Many billiards clubs still use paper administration or spreadsheets.
+Bij **Uitloggen** worden de actuele spelers en moyennes opgeslagen in
+`C:\BiljartClub\biljartspelers.csv` en stopt de clubserver voor alle tellers.
+Het vorige CSV-bestand wordt vervangen en actieve wedstrijden verdwijnen.
+Mislukt het opslaan, dan blijven de sessie en de server actief.
 
-This project provides a lightweight but powerful alternative specifically tailored for small and medium-sized billiards competitions.
+De toernooi-app leest deze gedeelde lijst bij het starten. Zie
+[de toernooi-handleiding](README_TOERNOOI.md) voor de gevolgen voor bestaande
+toernooideelnemers.
 
-Advantages include:
+Standaard bewaart de club-app op Windows:
 
-- Easy setup without internet dependency
-- Works on phones and tablets
-- Minimal network traffic
-- Centralized control by the coordinator
-- Reduced risk of scoring conflicts
-- Automatic ranking and statistics
-- Reliable local database backups
-- Season reporting in PDF format
+| Gegevens | Locatie |
+| --- | --- |
+| Backups | `C:\BiljartClub\ClubApp\Backups` |
+| PDF-rapporten | `C:\BiljartClub\ClubApp\Rapporten` |
+| Wachtwoord en sessiegeheim | `C:\BiljartClub\ClubApp` |
+| Gedeelde spelerslijst | `C:\BiljartClub\biljartspelers.csv` |
 
-The application is intentionally designed to remain simple enough for non-technical club members.
+De SQLite-database staat in de map `instance` van de geïnstalleerde club-app.
+Bij gebruik vanuit broncode is dat `instance\biljart.db` in de projectmap.
+Op Linux en macOS is de standaard gegevensmap `~/BiljartClub`.
+Beveilig de computer en deze bestanden: het wachtwoord en de spelersgegevens
+zijn lokaal opgeslagen en de Windows-installatie geeft lokale gebruikers
+schrijfrechten op `C:\BiljartClub`.
 
----
+## Vanuit broncode draaien
 
-# Technology Stack
-
-- Python
-- Flask
-- SQLite
-- HTML / CSS / JavaScript
-- Flask-SocketIO
-- Chart.js
-
----
-
-# Project Structure
-
-```text
-biljartclub_app/
-│
-├── app/
-│   ├── routes/
-│   │   ├── main.py
-│   │   ├── matches.py
-│   │   ├── backup.py
-│   │   └── reports.py
-│   │
-│   ├── templates/
-│   │   ├── coordinator.html
-│   │   ├── teller.html
-│   │   ├── teller_list.html
-│   │   ├── dashboard.html
-│   │   ├── history.html
-│   │   ├── ranking.html
-│   │   └── help.html
-│   │
-│   ├── static/
-│   │   ├── css/
-│   │   │   ├── common.css
-│   │   │   ├── coordinator.css
-│   │   │   ├── teller.css
-│   │   │   ├── dashboard.css
-│   │   │   ├── help.css
-│   │   │   └── tables.css
-│   │   │
-│   │   └── js/
-│   │       ├── coordinator.js
-│   │       ├── teller.js
-│   │       ├── teller_list.js
-│   │       ├── dashboard.js
-│   │       └── common.js
-│   │
-│   ├── sockets/
-│   │   └── events.py
-│   │
-│   ├── database.py
-│   └── __init__.py
-│
-│
-├── run.py
-├── requirements.txt
-└── README.md
-
-Program folder/
-│
-└── biljartclub_app/
-        └── instance/
-                └── biljart.db
-
-C:\Users\user\BiljartClup/
-        ├── Backups/
-        └── Rapporten/
-
-
-````
-
----
-
-# Getting Started
-
-## Requirements
-
-* Python 3.11+
-* Windows, Linux or macOS
-* Devices connected to the same local network
-
----
-
-## Installation
-
-Clone the repository:
-
-```bash
-git clone https://github.com/tavmunster-art/biljartclub_app
-cd biljartclub_app
-```
-
-Install dependencies:
-
-```bash
-pip install -r requirements.txt
-```
-
-Start the server:
-
-```bash
-python run.py
-```
-
-By default the app listens for devices on the local network and the coordinator browser opens locally at:
-
-```text
-http://127.0.0.1:5000
-```
-
-To explicitly choose the bind address, start it with:
-
-```bash
-set APP_HOST=0.0.0.0
-python run.py
-```
-
-or on PowerShell:
+Benodigd: Python 3.11 of hoger en de projectbestanden van de huidige apps.
+Installeer de afhankelijkheden en start vanuit de projectmap:
 
 ```powershell
-$env:APP_HOST = "0.0.0.0"
-python run.py
+python -m pip install Flask Flask-SocketIO reportlab
+python run_club.py
 ```
 
-Then open the app from another device using the laptop's hotspot IP address, for example:
+Voor inloggen moet een coördinatorwachtwoord beschikbaar zijn. De Windows-setup
+maakt zo nodig het wachtwoordbestand aan; bij gebruik van broncode kan ook de
+omgevingsvariabele `COORDINATOR_PASSWORD` voor het proces worden ingesteld.
+Bewaar wachtwoorden niet in de broncode.
 
-```text
-http://192.168.43.1:5000
-```
+De standaard luisterpoort is 5000. `APP_PORT` en `APP_HOST` wijzigen poort en
+bindadres; standaard luistert de server op `0.0.0.0`. Voor afwijkende
+opslaglocaties zijn `BILJART_DATA_DIR`, `BILJART_STORAGE_ROOT`,
+`BILJART_USER_HOME_DIR` en `BILJART_MEMBER_SNAPSHOT_PATH` beschikbaar.
 
-> Note: `127.0.0.1:5000` only works on the laptop itself. Other devices must use the laptop's local hotspot IP.
+### Windows-installers bouwen
 
----
+Installeer PyInstaller en Inno Setup 6 en voer `build_windows.bat` uit vanuit de
+projectmap. Dit maakt `installer\BiljartClubAppSetup.exe` en
+`installer\BiljartToernooiAppSetup.exe`. Het script overschrijft deze bestanden
+niet: verplaats een bestaande installer voordat je opnieuw bouwt. Tijdelijke
+buildbestanden komen in een nieuwe map onder `%TEMP%`.
 
-# Using the Application
+## Hulp
 
-## Coordinator
-
-Open in a desktop browser:
-
-```text
-http://SERVER-IP:5000/coordinator
-```
-
-Example:
-
-```text
-http://192.168.x.x:5000/coordinator
-```
-
----
-
-## Scorekeepers / Tellers
-
-Open on phones or tablets:
-
-```text
-http://SERVER-IP:5000/teller
-```
-
-The teller interface allows users to:
-
-* Select an available match
-* Claim it
-* Register scores
-* Submit results
-
-Results are only permanently stored after coordinator approval.
-
----
-
-# Match Workflow
-
-```text
-Coordinator creates matches
-        ↓
-Teller claims match
-        ↓
-Scores are entered
-        ↓
-Result submitted
-        ↓
-Coordinator approves
-        ↓
-Result saved to database
-```
-
-This architecture prevents duplicate scoring and conflicting match results.
-
----
-
-# Database
-
-The application uses SQLite.
-
-Default database location:
-
-```text
-./instance/biljart.db
-```
-
-Backups and reports are stored in:
-
-```text
-C:\Users\user\BiljartClup\Backups
-C:\Users\user\BiljartClup\Rapporten
-```
-
----
-
-# Reports and Backups
-
-The application supports:
-
-* Automatic PDF season reports
-* Manual interim reports
-* Database backups
-* Backup restore functionality
-
-Season closing automatically:
-
-* Generates reports
-* Creates backups
-* Updates starting averages
-* Purges seasonal results
-
----
-
-# Network Usage
-
-Network traffic is intentionally very small.
-
-Typical usage:
-
-* 4 scorekeepers
-* 3 hours of play
-* Approximately 2 MB total traffic
-
-This makes the system suitable for:
-
-* Local WiFi
-* Mobile hotspots
-* Small club environments
-
----
-
-# Future Improvements
-
-Potential future extensions:
-
-* Live updates via WebSockets
-* Progressive Web App (PWA)
-* Multi-season statistics
-* Export to Excel
-* User authentication
-* Cloud synchronization
-
----
-
-# Getting Help
-
-If you encounter issues or have suggestions:
-
-* Open an issue on GitHub
-* Describe the problem clearly
-* Include screenshots or error messages if possible
-
-For development questions:
-
-* Review the route files in `app/routes`
-* Check the templates in `app/templates`
-* Review database logic in `database.py`
-
----
-
-# Maintainers and Contributors
-
-Project maintainer:
-
-* Teun van Munster
-
-Contributions are welcome.
-
-Useful contributions include:
-
-* Bug fixes
-* UI improvements
-* Tournament logic improvements
-* Mobile usability improvements
-* Documentation updates
-
-Please create a pull request or open an issue before major architectural changes.
-
----
-
-# License
-
-This project is intended for educational and club-use purposes.
-
-You may modify and adapt the software for your own billiards club or competition environment.
-
-```
-```
+Gebruik **Help** in de app voor de uitgebreide gebruiksaanwijzing. Meld
+problemen via een issue in de GitHub-repository.

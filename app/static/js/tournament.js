@@ -1,322 +1,289 @@
-let currentTournamentId = null;
+const tournamentFormStorageKey = "tournamentForm";
 
-function estimateMaxTurns() {
-  const gameType = document.getElementById("tGameType").value;
-  const durationMinutes = parseFloat(document.getElementById("tDuration").value);
-  const numTables = parseInt(document.getElementById("tNumTables").value, 10);
-  const avgTurnSeconds = parseFloat(document.getElementById("tTurnSeconds").value);
+function selectedPlayers() {
+  return Array.from(document.querySelectorAll('input[name="tplayers"]:checked'))
+    .map(input => input.value);
+}
 
-  const players = Array.from(
-    document.querySelectorAll('input[name="tplayers"]:checked')
-  ).map(el => el.value);
+function updatePlayerCount() {
+  document.getElementById("playerCount").textContent = selectedPlayers().length;
+}
 
-  const msg = document.getElementById("estimateMsg");
-  msg.style.color = "red";
-  msg.textContent = "";
+function selectAllPlayers(checked) {
+  document.querySelectorAll(".player-item").forEach(item => {
+    if (item.hidden) return;
+    item.querySelector("input").checked = checked;
+  });
+  updatePlayerCount();
+  saveTournamentForm();
+}
 
-  fetch("/tournament/estimate", {
+function filterPlayers() {
+  const term = document.getElementById("playerFilter").value.trim().toLowerCase();
+  document.querySelectorAll(".player-item").forEach(item => {
+    item.hidden = term && !item.textContent.toLowerCase().includes(term);
+  });
+}
+
+function restoreTournamentForm() {
+  const savedForm = sessionStorage.getItem(tournamentFormStorageKey);
+  if (!savedForm) return;
+
+  const form = JSON.parse(savedForm);
+  document.getElementById("tName").value = form.name || "";
+  document.getElementById("tGameType").value = form.gameType || "libre";
+  document.getElementById("tMaxTurns").value = form.maxTurns || 20;
+  document.getElementById("tDuration").value = form.duration || 180;
+  document.getElementById("tNumTables").value = form.numTables || 4;
+  document.getElementById("tTurnSeconds").value = form.turnSeconds || "";
+  document.getElementById("tTurnSecondsCalculated").value = form.turnSecondsCalculated || "";
+
+  document.querySelectorAll('input[name="tplayers"]').forEach(input => {
+    input.checked = (form.players || []).includes(input.value);
+  });
+}
+
+function saveTournamentForm() {
+  const form = {
+    name: document.getElementById("tName").value,
+    gameType: document.getElementById("tGameType").value,
+    maxTurns: document.getElementById("tMaxTurns").value,
+    duration: document.getElementById("tDuration").value,
+    numTables: document.getElementById("tNumTables").value,
+    turnSeconds: document.getElementById("tTurnSeconds").value,
+    turnSecondsCalculated: document.getElementById("tTurnSecondsCalculated").value,
+    players: selectedPlayers()
+  };
+  sessionStorage.setItem(tournamentFormStorageKey, JSON.stringify(form));
+}
+
+function copyCalculatedTurnSeconds() {
+  const calculated = document.getElementById("tTurnSecondsCalculated").value;
+  if (calculated) {
+    document.getElementById("tTurnSeconds").value = calculated;
+  }
+}
+
+function getEffectiveTurnSeconds() {
+  const manualValue = document.getElementById("tTurnSeconds").value.trim();
+  if (manualValue) {
+    return parseFloat(manualValue);
+  }
+  const calculatedValue = document.getElementById("tTurnSecondsCalculated").value.trim();
+  return calculatedValue ? parseFloat(calculatedValue) : null;
+}
+
+function postJson(url, payload) {
+  return fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      game_type: gameType,
-      players,
-      duration_minutes: durationMinutes,
-      num_tables: numTables,
-      avg_turn_seconds: avgTurnSeconds
-    })
-  })
-    .then(r => r.json())
-    .then(data => {
-      if (data.error) {
-        msg.textContent = data.error;
-        return;
-      }
-      msg.style.color = "green";
+    body: JSON.stringify(payload)
+  }).then(r => r.json());
+}
 
-      if (data.format === "knockout") {
-        msg.textContent =
-          `Gemiddeld moyenne deelnemers: ${data.avg_moyenne} | ` +
-          `partijen worden te kort voor een groepensysteem \u2192 knock-outsysteem geadviseerd | ` +
-          `${data.total_matches} wedstrijden totaal, ${data.matches_per_table} wedstrijden per tafel | ` +
-          `aanbevolen max. beurten: ${data.recommended_max_turns} | ` +
-          `Alternatief: met minimaal ${data.alternative_minutes_needed} minuten speeltijd ` +
-          `(evt. verdeeld over meerdere dagen of met extra tijd) is een groepensysteem met ` +
-          `${data.alternative_group_count} groep(en) haalbaar`;
-      } else {
-        msg.textContent =
-          `Gemiddeld moyenne deelnemers: ${data.avg_moyenne} | ` +
-          `${data.group_count} groep(en), ${data.total_matches} wedstrijden totaal, ` +
-          `${data.matches_per_table} wedstrijden per tafel | ` +
-          `aanbevolen max. beurten: ${data.recommended_max_turns}`;
-      }
-    });
+function estimateMaxTurns() {
+  const manualTurnSeconds = document.getElementById("tTurnSeconds").value.trim();
+
+  const msg = document.getElementById("estimateMsg");
+  msg.textContent = "";
+
+  postJson("/tournament/estimate", {
+    game_type: document.getElementById("tGameType").value,
+    players: selectedPlayers(),
+    duration_minutes: parseFloat(document.getElementById("tDuration").value),
+    num_tables: parseInt(document.getElementById("tNumTables").value, 10),
+    avg_turn_seconds: manualTurnSeconds ? parseFloat(manualTurnSeconds) : null
+  }).then(data => {
+    if (data.error) {
+      document.getElementById("createMsg").textContent = data.error;
+      return;
+    }
+    document.getElementById("createMsg").textContent = "";
+    document.getElementById("tTurnSecondsCalculated").value = data.calculated_avg_turn_seconds;
+    saveTournamentForm();
+
+    const intro = `Gemiddeld moyenne deelnemers: ${data.avg_moyenne} (stootmoyenne + 1). `;
+    msg.textContent = data.format === "knockout"
+      ? `${intro}Partijen worden te kort voor een groepensysteem: knock-out geadviseerd. ` +
+        `${data.total_matches} wedstrijden totaal, ${data.matches_per_table} per tafel. ` +
+        `Aanbevolen max. beurten: ${data.recommended_max_turns}.`
+      : `${intro}${data.group_count} groep(en), ${data.total_matches} wedstrijden totaal, ` +
+        `${data.matches_per_table} per tafel. Aanbevolen max. beurten: ${data.recommended_max_turns}.`;
+  });
 }
 
 function acceptRecommendation() {
-  const name = document.getElementById("tName").value.trim();
-  const gameType = document.getElementById("tGameType").value;
-  const durationMinutes = parseFloat(document.getElementById("tDuration").value);
-  const numTables = parseInt(document.getElementById("tNumTables").value, 10);
-  const avgTurnSeconds = parseFloat(document.getElementById("tTurnSeconds").value);
+  document.getElementById("createMsg").textContent = "";
 
-  const players = Array.from(
-    document.querySelectorAll('input[name="tplayers"]:checked')
-  ).map(el => el.value);
-
-  const msg = document.getElementById("createMsg");
-  msg.textContent = "";
-
-  fetch("/tournament/create_recommended", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      name,
-      game_type: gameType,
-      players,
-      duration_minutes: durationMinutes,
-      num_tables: numTables,
-      avg_turn_seconds: avgTurnSeconds
-    })
-  })
-    .then(r => r.json())
-    .then(data => {
-      if (data.error) {
-        msg.textContent = data.error;
-        return;
-      }
-      location.href = `/tournament?open=${data.id}`;
-    });
+  postJson("/tournament/create_recommended", {
+    name: document.getElementById("tName").value.trim(),
+    game_type: document.getElementById("tGameType").value,
+    players: selectedPlayers(),
+    duration_minutes: parseFloat(document.getElementById("tDuration").value),
+    num_tables: parseInt(document.getElementById("tNumTables").value, 10),
+    avg_turn_seconds: getEffectiveTurnSeconds()
+  }).then(data => {
+    if (data.error) {
+      document.getElementById("createMsg").textContent = data.error;
+      return;
+    }
+    saveTournamentForm();
+    location.href = `/tournament/play?id=${data.id}`;
+  });
 }
 
 function createTournament() {
   const name = document.getElementById("tName").value.trim();
   const gameType = document.getElementById("tGameType").value;
   const maxTurns = parseInt(document.getElementById("tMaxTurns").value, 10);
-
-  const players = Array.from(
-    document.querySelectorAll('input[name="tplayers"]:checked')
-  ).map(el => el.value);
+  const durationMinutes = parseFloat(document.getElementById("tDuration").value);
+  const players = selectedPlayers();
 
   document.getElementById("createMsg").textContent = "";
+  document.getElementById("estimateMsg").textContent = "";
 
-  fetch("/tournament/create", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
+  postJson("/tournament/duration", {
+    players,
+    game_type: gameType,
+    max_turns: maxTurns,
+    duration_minutes: durationMinutes,
+    num_tables: parseInt(document.getElementById("tNumTables").value, 10),
+    avg_turn_seconds: getEffectiveTurnSeconds()
+  }).then(data => {
+    if (data.error) {
+      document.getElementById("createMsg").textContent = data.error;
+      return;
+    }
+
+    if (data.duration_exceeded && !confirm(
+      `De berekende toernooiduur is ${data.required_minutes} minuten. ` +
+      `Dit overschrijdt de ingestelde duur van ${durationMinutes} minuten. Toch aanmaken?`
+    )) {
+      return;
+    }
+
+    postJson("/tournament/create", {
       name,
       game_type: gameType,
       max_turns: maxTurns,
       players
-    })
-  })
-    .then(r => r.json())
-    .then(data => {
-      if (data.error) {
-        document.getElementById("createMsg").textContent = data.error;
+    }).then(created => {
+      if (created.error) {
+        document.getElementById("createMsg").textContent = created.error;
         return;
       }
-      location.href = `/tournament?open=${data.id}`;
+      saveTournamentForm();
+      location.href = `/tournament/play?id=${created.id}`;
     });
+  });
 }
 
 function deleteTournament(id) {
-  if (!confirm("Tournooi verwijderen?")) return;
+  if (!confirm("Toernooi verwijderen?")) return;
 
   fetch(`/tournament/${id}/delete`, { method: "POST" })
     .then(r => r.json())
     .then(() => location.reload());
 }
 
-function loadTournament(id) {
-  currentTournamentId = id;
-
-  fetch(`/tournament/${id}/data`)
-    .then(r => r.json())
-    .then(renderTournament);
+async function backupReportRequest(url, options) {
+  const response = await fetch(url, options);
+  if (!response.ok && !(response.headers.get("content-type") || "").includes("application/json")) {
+    throw new Error("Serverfout (" + response.status + ").");
+  }
+  const data = await response.json();
+  if (!response.ok || data.error) {
+    throw new Error(data.error || "De actie is mislukt.");
+  }
+  return data;
 }
 
-function renderTournament(data) {
-  const el = document.getElementById("tournamentDetail");
-
-  if (data.error) {
-    el.innerHTML = `<p style="color:red">${data.error}</p>`;
-    return;
-  }
-
-  const t = data.tournament;
-
-  let html = `<h2>${t.name} (${t.game_type}, max ${t.max_turns} beurten)</h2>`;
-
-  if (data.champion) {
-    html += `<p class="champion">🏆 Tournooiwinnaar: ${data.champion}</p>`;
-  }
-
-  if (data.report) {
-    html += `<p><a href="/reports/${data.report}" target="_blank">📄 Tournooirapport downloaden</a></p>`;
-  }
-
-  const groupNumbers = Object.keys(data.groups).map(Number).sort((a, b) => a - b);
-
-  if (t.format === "knockout") {
-    for (const roundNo of groupNumbers) {
-      const round = data.groups[roundNo];
-      html += renderGroup(`Ronde ${roundNo}`, round, roundNo);
-    }
-
-    const lastRoundNo = groupNumbers[groupNumbers.length - 1];
-    const lastRoundDone = groupNumbers.length > 0 && data.groups[lastRoundNo].matches.length &&
-      data.groups[lastRoundNo].matches.every(m => m.status === "done");
-
-    if (lastRoundDone && t.status !== "done") {
-      html += `<button type="button" onclick="nextRound()">Volgende ronde</button>`;
-    }
-
-    el.innerHTML = html;
-    return;
-  }
-
-  for (const groupNo of groupNumbers) {
-    const group = data.groups[groupNo];
-    html += renderGroup(`Groep ${groupNo}`, group, groupNo);
-  }
-
-  const allGroupsDone = groupNumbers.every(g => {
-    const matches = data.groups[g].matches;
-    return matches.length && matches.every(m => m.status === "done");
-  });
-
-  if (!data.final && allGroupsDone && groupNumbers.length > 1) {
-    html += `<button type="button" onclick="startFinal()">Finale starten (groepswinnaars)</button>`;
-  }
-
-  if (data.final) {
-    html += renderGroup("Finale", data.final, 0);
-
-    const finalDone = data.final.matches.every(m => m.status === "done");
-    if (finalDone && t.status !== "done") {
-      html += `<button type="button" onclick="finishTournament()">Tournooi afsluiten</button>`;
-    }
-  } else if (allGroupsDone && t.status !== "done" && groupNumbers.length === 1) {
-    html += `<button type="button" onclick="finishTournament()">Tournooi afsluiten</button>`;
-  }
-
-  el.innerHTML = html;
+function showBackupReportMessage(message, isError = false) {
+  const element = document.getElementById("backupReportMessage");
+  element.textContent = message;
+  element.className = isError ? "msg msg-error" : "msg msg-ok";
 }
 
-function renderGroup(title, group, groupNo) {
-  let html = `<div class="group-box"><h3>${title}</h3>`;
-
-  html += `<table class="standings"><tr><th>Speler</th><th>Punten</th><th>Weerstand</th><th>Moyenne</th></tr>`;
-  for (const s of group.standings) {
-    html += `<tr><td>${s.player}</td><td>${s.points}</td><td>${s.weerstand}</td><td>${s.seed_avg}</td></tr>`;
-  }
-  html += `</table>`;
-
-  for (const m of group.matches) {
-    html += renderMatch(m);
-  }
-
-  html += `</div>`;
-  return html;
-}
-
-function renderMatch(m) {
-  if (m.player2 === "(vrijloting)") {
-    return `<div class="match-row done"><span>${m.player1}</span> \u2013 vrijloting (automatisch door)</div>`;
-  }
-
-  const isDone = m.status === "done";
-  const readonly = isDone ? "readonly" : "";
-  const resultTurn = m.turn_reached1 ?? m.turn_reached2 ?? m.turns_played ?? "";
-
-  return `<div class="match-row${isDone ? " done" : ""}" id="match-${m.id}" data-target1="${m.target1}" data-target2="${m.target2}">
-    <span>${m.player1} (te maken: ${m.target1})</span>
-    <input type="number" min="0" placeholder="gemaakt" id="c1-${m.id}" value="${isDone ? m.caramboles1 : ""}" ${readonly}>
-    vs
-    <span>${m.player2} (te maken: ${m.target2})</span>
-    <input type="number" min="0" placeholder="gemaakt" id="c2-${m.id}" value="${isDone ? m.caramboles2 : ""}" ${readonly}>
-    <input type="number" min="1" placeholder="in beurt" id="tr-${m.id}" value="${resultTurn}" ${readonly}>
-    ${isDone ? `<button type="button" onclick="enableResultCorrection(${m.id})">Corrigeren</button>` : ""}
-    <button type="button" onclick="submitResult(${m.id})">Opslaan</button>
-  </div>`;
-}
-
-function enableResultCorrection(matchId) {
-  const row = document.getElementById(`match-${matchId}`);
-  row.querySelectorAll("input").forEach(input => {
-    input.removeAttribute("readonly");
+async function loadBackups() {
+  const data = await backupReportRequest("/backup/list");
+  const list = document.getElementById("backupList");
+  list.replaceChildren();
+  data.files.filter(file => file.endsWith(".db")).forEach(file => {
+    const option = document.createElement("option");
+    option.value = file;
+    option.textContent = file;
+    list.appendChild(option);
   });
 }
 
-function submitResult(matchId) {
-  const row = document.getElementById(`match-${matchId}`);
-  const target1 = parseInt(row.dataset.target1, 10);
-  const target2 = parseInt(row.dataset.target2, 10);
+async function loadReports() {
+  const data = await backupReportRequest("/reports/list");
+  const list = document.getElementById("reportList");
+  list.replaceChildren();
+  data.files.forEach(file => {
+    const link = document.createElement("a");
+    link.href = "/reports/" + encodeURIComponent(file);
+    link.textContent = file;
+    link.target = "_blank";
+    link.rel = "noopener";
+    list.appendChild(link);
+  });
+}
 
-  const caramboles1 = parseInt(document.getElementById(`c1-${matchId}`).value, 10) || 0;
-  const caramboles2 = parseInt(document.getElementById(`c2-${matchId}`).value, 10) || 0;
-  const trValue = document.getElementById(`tr-${matchId}`).value;
-  const turn = trValue === "" ? null : parseInt(trValue, 10);
+async function makeBackup() {
+  try {
+    const data = await backupReportRequest("/backup/create", {method: "POST"});
+    await loadBackups();
+    showBackupReportMessage("Backup gemaakt: " + data.file);
+  } catch (error) {
+    showBackupReportMessage("Backup maken mislukt: " + error.message, true);
+  }
+}
 
-  fetch(`/tournament/${currentTournamentId}/result`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      match_id: matchId,
-      caramboles1,
-      caramboles2,
-      turn_reached1: caramboles1 >= target1 ? turn : null,
-      turn_reached2: caramboles2 >= target2 ? turn : null,
-      turns_played: turn
-    })
-  })
-    .then(r => r.json())
-    .then(data => {
-      if (data.error) {
-        alert(data.error);
-        return;
-      }
-      loadTournament(currentTournamentId);
+async function restoreBackup() {
+  const file = document.getElementById("backupList").value;
+  if (!file) {
+    showBackupReportMessage("Kies eerst een backup.", true);
+    return;
+  }
+  if (!confirm("Backup herstellen? Alle huidige toernooigegevens worden vervangen.")) return;
+  try {
+    await backupReportRequest("/backup/restore", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({file})
     });
+    alert("Backup hersteld. Kies opnieuw een toernooi.");
+    location.reload();
+  } catch (error) {
+    showBackupReportMessage("Backup herstellen mislukt: " + error.message, true);
+  }
 }
 
-function startFinal() {
-  fetch(`/tournament/${currentTournamentId}/final`, { method: "POST" })
-    .then(r => r.json())
-    .then(data => {
-      if (data.error) {
-        alert(data.error);
-        return;
-      }
-      loadTournament(currentTournamentId);
-    });
+async function makeTournamentReport() {
+  const id = document.getElementById("reportButton").dataset.tournamentId;
+  if (!id) {
+    showBackupReportMessage("Kies eerst een toernooi.", true);
+    return;
+  }
+  try {
+    const data = await backupReportRequest(`/tournament/${id}/report`, {method: "POST"});
+    await loadReports();
+    showBackupReportMessage("Rapport gemaakt: " + data.file);
+  } catch (error) {
+    showBackupReportMessage("Rapport maken mislukt: " + error.message, true);
+  }
 }
 
-function nextRound() {
-  fetch(`/tournament/${currentTournamentId}/next_round`, { method: "POST" })
-    .then(r => r.json())
-    .then(data => {
-      if (data.error) {
-        alert(data.error);
-        return;
-      }
-      loadTournament(currentTournamentId);
-    });
-}
+Promise.all([loadBackups(), loadReports()]).catch(error => {
+  showBackupReportMessage("Backup- en rapportlijst laden mislukt: " + error.message, true);
+});
 
-function finishTournament() {
-  fetch(`/tournament/${currentTournamentId}/finish`, { method: "POST" })
-    .then(r => r.json())
-    .then(data => {
-      if (data.error) {
-        alert(data.error);
-        return;
-      }
-      loadTournament(currentTournamentId);
-    });
-}
-
-const openId = new URLSearchParams(location.search).get("open");
-if (openId) {
-  loadTournament(parseInt(openId, 10));
-}
+restoreTournamentForm();
+updatePlayerCount();
+document.getElementById("playerFilter").addEventListener("input", filterPlayers);
+document.getElementById("playersBox").addEventListener("change", () => {
+  updatePlayerCount();
+  saveTournamentForm();
+});
+document.getElementById("createForm").addEventListener("change", saveTournamentForm);

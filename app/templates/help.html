@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html>
 <head>
+<meta charset="utf-8">
 <title>Gebruiksaanwijzing</title>
 <link rel="stylesheet" href="/static/css/help.css">
 
@@ -92,15 +93,14 @@ zitten en niet op een gastnetwerk met apparaat-isolatie.
 <h3>Spelers toevoegen</h3>
 
 <ul>
-<li>Ga naar <b>Gebruik</b> en kies bewust de checkbox <b>Nieuwe speler invoeren</b></li>
-<li>Daarna verschijnt het invoerveld voor een nieuwe speler</li>
+<li>Ga naar <b>Administratie → Speler administratie → Nieuwe speler</b></li>
 <li>Libre- en bandmoyenne worden meteen opgeslagen</li>
 </ul>
 
 <h3>Moyennes wijzigen</h3>
 
 <ul>
-<li>Ga naar <b>Gebruik</b> en kies bewust de checkbox <b>Moyenne wijzigen</b></li>
+<li>Ga naar <b>Administratie → Speler administratie → Moyenne wijzigen</b></li>
 <li>Selecteer de speler en pas Libre/Band moyenne handmatig aan</li>
 <li>Gebruik dit vooral na backup-herstel als doelcaramboles niet overeenkomen met de gewenste startsituatie</li>
 </ul>
@@ -113,14 +113,14 @@ Bij verwijderen worden naam, resultaten en historie definitief verwijderd.
 </div>
 
 <ul>
-<li>Klik op het rode kruis achter de spelernaam</li>
+<li>Ga naar <b>Administratie → Speler administratie → Spelers verwijderen</b> en bevestig het verwijderen</li>
 </ul>
 
 <h3>Automatische wedstrijden maken</h3>
 
 <ul>
 <li>De app probeert spelers maximaal twee keer per seizoen tegen elkaar te laten spelen</li>
-<li>Niet-koppelbare spelers worden apart vermeld</li>
+<li>Niet-koppelbare spelers worden na het matchen vermeld. De waarschuwing blijft zichtbaar tot je haar sluit of opnieuw matcht.</li>
 <li>Elke koppeling genereert:</li>
 <ul>
 <li>1 Libre partij</li>
@@ -150,6 +150,7 @@ Bij verwijderen worden naam, resultaten en historie definitief verwijderd.
 <ul>
 <li>Gebruik “Handmatig” wanneer op papier is geteld</li>
 <li>Bijvoorbeeld bij WiFi problemen of hotspot-uitval</li>
+<li>Ook een geclaimde wedstrijd kan worden overgenomen. Bevestig de waarschuwing; de teller kan daarna geen uitslag meer insturen.</li>
 </ul>
 
 <h3>Resultaten bevestigen</h3>
@@ -163,7 +164,7 @@ Bij verwijderen worden naam, resultaten en historie definitief verwijderd.
 <h3>Instellingen</h3>
 
 <ul>
-<li>Het maximaal aantal beurten kan worden ingesteld</li>
+<li>Onder <b>Administratie → Instellingen</b> kunnen het maximaal aantal beurten en het coordinator-wachtwoord worden ingesteld</li>
 <li>Het aantal te maken caramboles wordt automatisch berekend</li>
 </ul>
 
@@ -178,15 +179,19 @@ Bij verwijderen worden naam, resultaten en historie definitief verwijderd.
 <h3>Backup en herstel</h3>
 
 <ul>
-<li>Maak backups van de database</li>
+<li>Onder <b>Administratie → Rapportage</b> maak je backups en tussenrapporten van het lopende seizoen</li>
 <li>Herstel eerdere backups</li>
 <li>Na herstel worden moyennes opnieuw afgeleid op basis van ranking-gegevens uit de herstelde database</li>
-<li>Wil je andere startmoyennes gebruiken, pas die daarna handmatig aan via <b>Gebruik → Moyenne wijzigen</b></li>
+<li>Wil je andere startmoyennes gebruiken, pas die daarna handmatig aan via <b>Administratie → Speler administratie → Moyenne wijzigen</b></li>
 </ul>
+
+<h3>Uitloggen</h3>
+<p>Uitloggen slaat de spelers-CSV als <code>C:\BiljartClub\biljartspelers.csv</code> op en stopt de server voor alle aangesloten tellers. De toernooi-app neemt deze spelers automatisch over. Het bestaande CSV-bestand wordt vervangen. Actieve wedstrijden verdwijnen. Als opslaan mislukt, blijft de server actief.</p>
 
 <h3>Seizoen afsluiten</h3>
 
 <ul>
+<li>Ga naar <b>Administratie → Rapportage → Seizoen: backup en rapport</b></li>
 <li>De coordinator bevestigt eerst de waarschuwing</li>
 <li>De database wordt eerst opgeslagen in een PDF-rapport en een backup</li>
 <li>Daarna worden de seizoensresultaten uit de database verwijderd</li>

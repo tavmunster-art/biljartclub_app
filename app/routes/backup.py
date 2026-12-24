@@ -1,7 +1,11 @@
-from flask import Blueprint, request
+from flask import Blueprint, current_app, request, session
 import os
 import shutil
+import sqlite3
+import tempfile
+from contextlib import closing
 from datetime import datetime
+from pathlib import Path
 
 from app.database import (
     BACKUP_DIR,
@@ -113,6 +117,18 @@ def create_backup():
                 "error": f"database niet gevonden: {DB_FILE}"
             }
 
+        if "tournament" in current_app.blueprints:
+            ts = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+            descriptor, backup_path = tempfile.mkstemp(prefix=f"backup_{ts}_", suffix=".db", dir=BACKUP_DIR)
+            os.close(descriptor)
+            try:
+                with closing(get_db()) as source, closing(sqlite3.connect(backup_path)) as destination:
+                    source.backup(destination)
+            except Exception:
+                os.unlink(backup_path)
+                raise
+            return {"status": "ok", "file": os.path.basename(backup_path)}
+
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
 
         filename = f"backup_{ts}.db"
@@ -196,6 +212,21 @@ def restore_backup():
             return {
                 "error": "backup niet gevonden"
             }
+
+        if "tournament" in current_app.blueprints:
+            with closing(sqlite3.connect(Path(backup_path).as_uri() + "?mode=ro", uri=True)) as source:
+                check = source.execute("PRAGMA quick_check").fetchone()
+                tables = {row[0] for row in source.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                )}
+                required = {"players", "results", "settings", "pending_results",
+                            "tournaments", "tournament_players", "tournament_matches"}
+                if not check or check[0] != "ok" or not required.issubset(tables):
+                    return {"error": "ongeldig toernooi-backupbestand"}, 400
+                with closing(get_db()) as destination:
+                    source.backup(destination)
+            session.pop("selected_tournament_id", None)
+            return {"status": "ok"}
 
         shutil.copy2(backup_path, DB_FILE)
 

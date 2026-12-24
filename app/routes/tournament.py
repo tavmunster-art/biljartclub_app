@@ -1,17 +1,118 @@
-import itertools
+import csv
 import hashlib
+import itertools
 import math
 import os
 import random
+import sqlite3
 from datetime import datetime
+from xml.sax.saxutils import escape
 
-from flask import Blueprint, render_template, request
+from flask import Blueprint, current_app, flash, redirect, render_template, request, send_from_directory, session
 
 from app.database import get_db
-from app.paths import REPORT_DIR
-from app.auth import coordinator_required
+from app.member_snapshot import (
+    parse_player_average,
+    parse_players_csv,
+    sync_member_snapshot,
+    upsert_players
+)
+from app.paths import MEMBER_SNAPSHOT_PATH, REPORT_DIR
+from app.auth import coordinator_required, verify_coordinator_password
+from app.server import schedule_server_shutdown
 
 tournament_bp = Blueprint("tournament", __name__)
+
+
+def initialize_club_players(app):
+    with app.app_context():
+        try:
+            if not sync_member_snapshot(get_db(), MEMBER_SNAPSHOT_PATH):
+                app.config["CLUB_PLAYERS_SYNC_ERROR"] = "de gedeelde spelerslijst is niet gevonden"
+        except (OSError, sqlite3.Error, UnicodeDecodeError, csv.Error, ValueError) as error:
+            app.logger.exception("Clubleden konden niet worden gesynchroniseerd")
+            app.config["CLUB_PLAYERS_SYNC_ERROR"] = str(error)
+
+
+@tournament_bp.route("/")
+def tournament_home():
+    return redirect("/tournament")
+
+
+@tournament_bp.route("/coordinator")
+def tournament_coordinator_home():
+    return redirect("/tournament")
+
+
+@tournament_bp.route("/login", methods=["GET", "POST"])
+def tournament_login():
+    if request.method == "POST":
+        if verify_coordinator_password(request.form.get("password", "")):
+            session["coordinator_authenticated"] = True
+            return redirect("/tournament")
+        return render_template("login.html", error="Onjuist wachtwoord"), 401
+
+    return render_template("login.html", error=None)
+
+
+@tournament_bp.route("/logout", methods=["GET", "POST"])
+@coordinator_required
+def tournament_logout():
+    if request.method == "GET":
+        return render_template("tournament_logout.html", stopped=False)
+
+    response = render_template("tournament_logout.html", stopped=True)
+    schedule_server_shutdown()
+    session.pop("coordinator_authenticated", None)
+    return response
+
+
+@tournament_bp.route("/players/add", methods=["POST"])
+@coordinator_required
+def tournament_add_player():
+    name = " ".join((request.form.get("name") or "").split())
+    avg_libre = parse_player_average(request.form.get("avg_libre"))
+    avg_band = parse_player_average(request.form.get("avg_band"))
+    if not name or len(name) > 100 or avg_libre is None or avg_band is None:
+        flash("Vul een naam en geldige moyennes (0 of hoger) in.", "error")
+        return redirect("/tournament")
+
+    conn = get_db()
+    inserted = conn.execute(
+        "INSERT OR IGNORE INTO players (name, avg_libre, avg_band) VALUES (?, ?, ?)",
+        (name, avg_libre, avg_band)
+    )
+    conn.commit()
+    flash("Speler toegevoegd." if inserted.rowcount else "Deze speler staat al in de deelnemerslijst.",
+          "success" if inserted.rowcount else "error")
+    return redirect("/tournament")
+
+
+@tournament_bp.route("/players/import", methods=["POST"])
+@coordinator_required
+def tournament_import_players():
+    upload = request.files.get("file")
+    if upload is None or not upload.filename:
+        flash("Kies eerst een CSV-bestand.", "error")
+        return redirect("/tournament")
+
+    content = upload.stream.read(1_048_577)
+    if len(content) > 1_048_576:
+        flash("Het CSV-bestand is groter dan 1 MB.", "error")
+        return redirect("/tournament")
+
+    try:
+        players = parse_players_csv(content)
+    except (UnicodeDecodeError, csv.Error, ValueError, IndexError) as error:
+        flash(f"Import mislukt: {error}", "error")
+        return redirect("/tournament")
+
+    conn = get_db()
+    added, updated = upsert_players(conn, players)
+
+    flash(f"{added} speler(s) toegevoegd; {updated} bestaande speler(s) bijgewerkt.", "success")
+    return redirect("/tournament")
+
 
 GAME_TYPES = ("libre", "band")
 BYE_MARKER = "(vrijloting)"
@@ -133,6 +234,22 @@ def knockout_plan(player_count, num_tables):
     return path, total_matches
 
 
+def estimate_turn_duration(avg_moyenne):
+    """Geschatte duur van een beurt (in seconden) op basis van het stootmoyenne.
+    Formule: y = 15,94 * x + 12,5 (gevalideerd op libre partijen tot moyenne 5)
+    x = stootmoyenne = gemiddeld moyenne + 1
+    y = beurtduur in seconden"""
+    shot_moyenne = avg_moyenne + 1
+    return 15.94 * shot_moyenne + 12.5
+
+
+def tournament_duration_minutes(player_count, number_of_groups, num_tables, max_turns,
+                                avg_turn_seconds):
+    """Conservatieve duur op basis van de langste reeks partijen op een tafel."""
+    group_path, _ = critical_path_matches(player_count, number_of_groups, num_tables)
+    return math.ceil(group_path * 2 * avg_turn_seconds * max_turns / 60)
+
+
 def estimate_max_turns(conn, players, game_type, duration_minutes, num_tables, avg_turn_seconds):
     """Conservatieve schatting: gaat ervan uit dat elke partij het volledige max. aantal beurten duurt."""
     seed_avgs = [get_seed_avg(conn, p, game_type) for p in players]
@@ -202,7 +319,7 @@ def get_seed_avg(conn, player, game_type):
 
 
 def compute_result(seed_avg1, seed_avg2, caramboles1, caramboles2,
-                    turn_reached1, turn_reached2, turns_played):
+                   target1, target2, turn_reached1, turn_reached2, turns_played):
 
     if turn_reached1 is not None and turn_reached2 is None:
         winner = "player1"
@@ -214,7 +331,14 @@ def compute_result(seed_avg1, seed_avg2, caramboles1, caramboles2,
         elif turn_reached2 < turn_reached1:
             winner = "player2"
         else:
-            winner = "draw"
+            margin1 = caramboles1 - target1
+            margin2 = caramboles2 - target2
+            if margin1 > margin2:
+                winner = "player1"
+            elif margin2 > margin1:
+                winner = "player2"
+            else:
+                winner = "draw"
     else:
         match_avg1 = caramboles1 / turns_played if turns_played else 0
         match_avg2 = caramboles2 / turns_played if turns_played else 0
@@ -249,13 +373,11 @@ def is_round_robin_round(conn, tournament_id, round_no):
 
 
 def resolve_knockout_draw(conn, tournament_id, round_no, player1, player2, caramboles1, caramboles2, turns_played):
-    """Gelijkspel is niet bruikbaar in een knock-outronde: eerst wint de hoogste partijmoyenne,
-    dan de hoogste weerstand (het moyenne dat de tegenstander de vorige ronde had), en anders het lot."""
+    """Gelijkspel is niet bruikbaar in een knock-outronde: eerst wint het hoogste quotiënt
+    partijmoyenne/rankingmoyenne, dan de laagste weerstand (het moyenne dat de tegenstander de
+    vorige ronde had), en anders het lot."""
     match_avg1 = caramboles1 / turns_played if turns_played else 0
     match_avg2 = caramboles2 / turns_played if turns_played else 0
-
-    if match_avg1 != match_avg2:
-        return "player1" if match_avg1 > match_avg2 else "player2"
 
     seed_avgs = {
         row["player"]: row["seed_avg"]
@@ -264,13 +386,20 @@ def resolve_knockout_draw(conn, tournament_id, round_no, player1, player2, caram
             (tournament_id,)
         ).fetchall()
     }
+
+    quotient1 = (match_avg1 / seed_avgs[player1]) if seed_avgs.get(player1) else 0
+    quotient2 = (match_avg2 / seed_avgs[player2]) if seed_avgs.get(player2) else 0
+
+    if quotient1 != quotient2:
+        return "player1" if quotient1 > quotient2 else "player2"
+
     previous_avgs = round_match_averages(conn, tournament_id, round_no - 1) if round_no > 1 else {}
 
     # weerstand van een speler = het moyenne van zijn tegenstander in de vorige ronde
     weerstand1 = previous_avgs.get(player2, seed_avgs.get(player2, 0))
     weerstand2 = previous_avgs.get(player1, seed_avgs.get(player1, 0))
     if weerstand1 != weerstand2:
-        return "player1" if weerstand1 > weerstand2 else "player2"
+        return "player1" if weerstand1 < weerstand2 else "player2"
 
     random1, random2 = random.random(), random.random()
     while random1 == random2:
@@ -314,8 +443,8 @@ def knockout_round_standings(conn, tournament_id, round_no):
     """Stand voor een knock-outronde. Moyenne = eigen partijmoyenne(s) in deze ronde.
     Weerstand in ronde 1 = som van de moyennes van alle andere spelers in het veld;
     vanaf ronde 2 = som van de moyennes die de daadwerkelijke tegenstanders van deze
-    ronde de vorige ronde hadden. Bij gelijk eindigen (na punten en weerstand) beslissen
-    moyenne en tenslotte het lot, zoals bij de knock-out-gelijkspelregels."""
+    ronde de vorige ronde hadden. Bij gelijk eindigen (na punten) beslist het hoogste
+    quotiënt partijmoyenne/rankingmoyenne, dan de laagste weerstand en tenslotte het lot."""
     rows = matches_for_group(conn, tournament_id, round_no)
     players = sorted(({r["player1"] for r in rows} | {r["player2"] for r in rows}) - {BYE_MARKER})
 
@@ -356,14 +485,15 @@ def knockout_round_standings(conn, tournament_id, round_no):
             "player": p,
             "points": points[p],
             "weerstand": round(weerstand[p], 3),
-            "seed_avg": round(moyennes.get(p, 0), 3)
+            "seed_avg": round(moyennes.get(p, 0), 3),
+            "quotient": (moyennes[p] / seed_avgs[p]) if seed_avgs.get(p) else 0
         }
         for p in players
     ]
 
     standings.sort(
         key=lambda s: (
-            s["points"], s["weerstand"], s["seed_avg"],
+            s["points"], s["quotient"], -s["weerstand"],
             _tiebreak_random(tournament_id, round_no, s["player"])
         ),
         reverse=True
@@ -374,7 +504,8 @@ def knockout_round_standings(conn, tournament_id, round_no):
 
 def group_standings(conn, tournament_id, group_no):
     rows = conn.execute("""
-        SELECT player1, player2, points1, points2, status
+        SELECT player1, player2, points1, points2, caramboles1, caramboles2,
+               turns_played, status
         FROM tournament_matches
         WHERE tournament_id=? AND group_no=?
     """, (tournament_id, group_no)).fetchall()
@@ -390,13 +521,19 @@ def group_standings(conn, tournament_id, group_no):
 
     points = {p: 0 for p in players}
     weerstand = {p: 0 for p in players}
+    caramboles = {p: 0 for p in players}
+    turns = {p: 0 for p in players}
 
     for row in rows:
         if row["status"] == "done":
             if row["player1"] != BYE_MARKER:
                 points[row["player1"]] += row["points1"]
+                caramboles[row["player1"]] += row["caramboles1"] or 0
+                turns[row["player1"]] += row["turns_played"] or 0
             if row["player2"] != BYE_MARKER:
                 points[row["player2"]] += row["points2"]
+                caramboles[row["player2"]] += row["caramboles2"] or 0
+                turns[row["player2"]] += row["turns_played"] or 0
 
     for player in players:
         for opponent in players:
@@ -408,12 +545,20 @@ def group_standings(conn, tournament_id, group_no):
             "player": p,
             "points": points[p],
             "weerstand": round(weerstand[p], 3),
-            "seed_avg": round(seed_avgs.get(p, 0), 3)
+            "seed_avg": round(seed_avgs.get(p, 0), 3),
+            "quotient": (caramboles[p] / turns[p]) / seed_avgs[p]
+            if turns[p] and seed_avgs.get(p, 0) else 0
         }
         for p in players
     ]
 
-    standings.sort(key=lambda s: (s["points"], s["weerstand"]), reverse=True)
+    standings.sort(
+        key=lambda s: (
+            s["points"], s["quotient"], -s["weerstand"],
+            _tiebreak_random(tournament_id, group_no, s["player"])
+        ),
+        reverse=True
+    )
 
     return standings
 
@@ -428,11 +573,11 @@ def matches_for_group(conn, tournament_id, group_no):
 
 
 def tournament_group_count(conn, tournament_id):
-    player_count = conn.execute(
-        "SELECT COUNT(*) AS cnt FROM tournament_players WHERE tournament_id=?",
+    row = conn.execute(
+        "SELECT MAX(group_no) AS max_group_no FROM tournament_players WHERE tournament_id=?",
         (tournament_id,)
-    ).fetchone()["cnt"]
-    return group_count(player_count)
+    ).fetchone()
+    return row["max_group_no"] or 0
 
 
 def tournament_averages(conn, tournament_id):
@@ -496,9 +641,13 @@ def create_knockout_round(conn, tournament_id, round_no, players_in_order, seed_
     """Eén knock-outronde: paart via fold_pairs en registreert een eventuele bye
     meteen als afgehandelde partij zodat de speler automatisch doorgaat."""
     bye_player = None
-    if len(players_in_order) % 2 and previous_round_no is not None:
-        averages = round_match_averages(conn, tournament_id, previous_round_no)
-        bye_player = max(players_in_order, key=lambda p: averages.get(p, 0))
+    if len(players_in_order) % 2:
+        if previous_round_no is not None:
+            averages = round_match_averages(conn, tournament_id, previous_round_no)
+            bye_player = max(players_in_order, key=lambda p: averages.get(p, 0))
+        else:
+            # ronde 1: nog geen partij gespeeld, dus de bye gaat naar de hoogste rankingmoyenne
+            bye_player = max(players_in_order, key=lambda p: seed_avgs.get(p, 0))
 
     pairs, bye = fold_pairs(players_in_order, bye_player=bye_player)
 
@@ -589,7 +738,7 @@ def tournament_champion(conn, tournament_id):
 
 
 def generate_tournament_report(conn, tournament_id):
-    """PDF-rapport van een afgesloten tournooi, opgeslagen in de Rapporten-map."""
+    """Maak een tussen- of eindrapport van het gekozen toernooi."""
     from reportlab.platypus import (
         SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle
     )
@@ -601,7 +750,7 @@ def generate_tournament_report(conn, tournament_id):
     ).fetchone()
 
     os.makedirs(REPORT_DIR, exist_ok=True)
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
     report_path = os.path.join(
         REPORT_DIR, f"tournooi_{tournament_id}_{timestamp}.pdf"
     )
@@ -610,7 +759,7 @@ def generate_tournament_report(conn, tournament_id):
     styles = getSampleStyleSheet()
     elements = []
 
-    elements.append(Paragraph(f"Tournooi Rapport - {trow['name']}", styles["Title"]))
+    elements.append(Paragraph(f"Toernooi Rapport - {escape(trow['name'])}", styles["Title"]))
     elements.append(Paragraph(
         f"Soort: {trow['game_type']} | Max. beurten: {trow['max_turns']}",
         styles["Normal"]
@@ -622,7 +771,9 @@ def generate_tournament_report(conn, tournament_id):
     def add_group(title, group_no):
         elements.append(Paragraph(title, styles["Heading2"]))
 
-        standings = group_standings(conn, tournament_id, group_no)
+        standings = (knockout_round_standings(conn, tournament_id, group_no)
+                     if trow["format"] == "knockout"
+                     else group_standings(conn, tournament_id, group_no))
         data = [["Speler", "Punten", "Weerstand", "Tournooi moyenne"]]
         for s in standings:
             data.append([
@@ -641,12 +792,12 @@ def generate_tournament_report(conn, tournament_id):
 
         data = [["Speler 1", "Car.", "Speler 2", "Car.", "Winnaar"]]
         for m in matches_for_group(conn, tournament_id, group_no):
-            uitslag = "gelijk" if m["winner"] == "draw" else (
-                m["player1"] if m["winner"] == "player1" else m["player2"]
-            )
+            uitslag = {
+                "draw": "gelijk", "player1": m["player1"], "player2": m["player2"]
+            }.get(m["winner"], "-")
             data.append([
-                m["player1"], m["caramboles1"],
-                m["player2"], m["caramboles2"],
+                m["player1"], m["caramboles1"] if m["caramboles1"] is not None else "-",
+                m["player2"], m["caramboles2"] if m["caramboles2"] is not None else "-",
                 uitslag
             ])
 
@@ -659,18 +810,26 @@ def generate_tournament_report(conn, tournament_id):
         elements.append(table)
         elements.append(Spacer(1, 20))
 
-    for group_no in range(1, tournament_group_count(conn, tournament_id) + 1):
-        add_group(f"Groep {group_no}", group_no)
-
-    if matches_for_group(conn, tournament_id, 0):
-        add_group("Finale", 0)
-
-    final_standings = group_standings(conn, tournament_id, 0)
-    if final_standings:
-        champion = final_standings[0]["player"]
+    if trow["format"] == "knockout":
+        rounds = conn.execute(
+            "SELECT DISTINCT group_no FROM tournament_matches WHERE tournament_id=? ORDER BY group_no",
+            (tournament_id,)
+        ).fetchall()
+        for row in rounds:
+            add_group(f"Ronde {row['group_no']}", row["group_no"])
+        champion = tournament_champion(conn, tournament_id) if trow["status"] == "done" else None
     else:
-        champion = group_standings(conn, tournament_id, 1)[0]["player"]
-    elements.append(Paragraph(f"Tournooiwinnaar: {champion}", styles["Heading1"]))
+        for group_no in range(1, tournament_group_count(conn, tournament_id) + 1):
+            add_group(f"Groep {group_no}", group_no)
+        final_matches = matches_for_group(conn, tournament_id, 0)
+        if final_matches:
+            add_group("Finale", 0)
+        standings = group_standings(conn, tournament_id, 0 if final_matches else 1)
+        champion = standings[0]["player"] if trow["status"] == "done" and standings else None
+    if champion:
+        elements.append(Paragraph(f"Toernooiwinnaar: {escape(champion)}", styles["Heading1"]))
+    elif trow["status"] != "done":
+        elements.append(Paragraph("Tussenstand: toernooi nog niet afgesloten.", styles["Normal"]))
 
     doc.build(elements)
 
@@ -681,6 +840,10 @@ def generate_tournament_report(conn, tournament_id):
 @coordinator_required
 def tournament_page():
     conn = get_db()
+    sync_error = current_app.config.get("CLUB_PLAYERS_SYNC_ERROR")
+    if sync_error:
+        flash(f"Clubleden konden niet worden gesynchroniseerd: {sync_error}. "
+              "De bestaande spelerslijst is behouden. Herstart de app na herstel.", "error")
 
     players = [r["name"] for r in conn.execute(
         "SELECT name FROM players ORDER BY name"
@@ -691,12 +854,61 @@ def tournament_page():
         FROM tournaments
         ORDER BY id DESC
     """).fetchall()
+    selected_id = session.get("selected_tournament_id")
+    selected = next((dict(t) for t in tournaments if t["id"] == selected_id), None)
+    if selected is None:
+        session.pop("selected_tournament_id", None)
 
     return render_template(
         "tournament.html",
         players=players,
-        tournaments=[dict(t) for t in tournaments]
+        tournaments=[dict(t) for t in tournaments],
+        selected_tournament=selected
     )
+
+
+@tournament_bp.route("/tournament/play")
+@coordinator_required
+def tournament_play():
+    conn = get_db()
+    tournament_id = (request.args.get("id", type=int)
+                     if "id" in request.args else session.get("selected_tournament_id"))
+    selected = conn.execute(
+        "SELECT id FROM tournaments WHERE id=?", (tournament_id,)
+    ).fetchone() if tournament_id is not None else None
+    if selected:
+        session["selected_tournament_id"] = selected["id"]
+    else:
+        session.pop("selected_tournament_id", None)
+    return render_template("tournament_play.html", selected_tournament_id=selected["id"] if selected else None)
+
+
+@tournament_bp.route("/tournament/<int:tournament_id>/report", methods=["POST"])
+@coordinator_required
+def tournament_report(tournament_id):
+    conn = get_db()
+    if not conn.execute("SELECT 1 FROM tournaments WHERE id=?", (tournament_id,)).fetchone():
+        return {"error": "Toernooi niet gevonden."}, 404
+    return {"ok": True, "file": generate_tournament_report(conn, tournament_id)}
+
+
+@tournament_bp.route("/reports/list")
+@coordinator_required
+def tournament_reports():
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    files = sorted(
+        (name for name in os.listdir(REPORT_DIR) if name.lower().endswith(".pdf")),
+        reverse=True
+    )
+    return {"files": files}
+
+
+@tournament_bp.route("/reports/<path:filename>")
+@coordinator_required
+def tournament_download_report(filename):
+    if os.path.basename(filename) != filename or not filename.lower().endswith(".pdf"):
+        return {"error": "ongeldig rapportbestand"}, 400
+    return send_from_directory(REPORT_DIR, filename, as_attachment=True)
 
 
 @tournament_bp.route("/tournament/help")
@@ -736,16 +948,69 @@ def tournament_estimate():
     if not is_positive_number(num_tables) or num_tables != int(num_tables):
         return {"error": "aantal tafels moet een positief geheel getal zijn"}, 400
 
-    if not is_positive_number(avg_turn_seconds):
-        return {"error": "gemiddelde beurtduur moet een positief getal zijn (seconden)"}, 400
-
     conn = get_db()
+
+    seed_avgs = [get_seed_avg(conn, p, game_type) for p in players]
+    avg_moyenne = sum(seed_avgs) / len(seed_avgs)
+
+    calculated_turn_seconds = estimate_turn_duration(avg_moyenne)
+
+    if avg_turn_seconds is None or not is_positive_number(avg_turn_seconds):
+        avg_turn_seconds = calculated_turn_seconds
 
     result = estimate_max_turns(
         conn, players, game_type, duration_minutes, int(num_tables), avg_turn_seconds
     )
+    result["calculated_avg_turn_seconds"] = round(calculated_turn_seconds, 2)
 
     return result
+
+
+@tournament_bp.route("/tournament/duration", methods=["POST"])
+@coordinator_required
+def tournament_duration():
+    data = request.json or {}
+    players = list(dict.fromkeys(data.get("players") or []))
+    max_turns = data.get("max_turns")
+    duration_minutes = data.get("duration_minutes")
+    num_tables = data.get("num_tables")
+    avg_turn_seconds = data.get("avg_turn_seconds")
+    game_type = data.get("game_type", "libre")
+
+    def is_positive_number(value):
+        return (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and math.isfinite(value)
+            and value > 0
+        )
+
+    if len(players) < 3 or len(players) > 20:
+        return {"error": "kies minimaal 3 en maximaal 20 spelers"}, 400
+
+    if not is_positive_number(max_turns) or max_turns != int(max_turns):
+        return {"error": "beurten moet een positief geheel getal zijn"}, 400
+
+    if not is_positive_number(duration_minutes):
+        return {"error": "tournooiduur moet een positief getal zijn (minuten)"}, 400
+
+    if not is_positive_number(num_tables) or num_tables != int(num_tables):
+        return {"error": "aantal tafels moet een positief geheel getal zijn"}, 400
+
+    conn = get_db()
+
+    if avg_turn_seconds is None or not is_positive_number(avg_turn_seconds):
+        seed_avgs = [get_seed_avg(conn, p, game_type) for p in players]
+        avg_moyenne = sum(seed_avgs) / len(seed_avgs)
+        avg_turn_seconds = estimate_turn_duration(avg_moyenne)
+
+    required_minutes = tournament_duration_minutes(
+        len(players), group_count(len(players)), int(num_tables), int(max_turns), avg_turn_seconds
+    )
+    return {
+        "required_minutes": required_minutes,
+        "duration_exceeded": required_minutes > duration_minutes
+    }
 
 
 def build_tournament(conn, name, game_type, max_turns, players, number_of_groups):
@@ -857,10 +1122,13 @@ def create_tournament_recommended():
     if not is_positive_number(num_tables) or num_tables != int(num_tables):
         return {"error": "aantal tafels moet een positief geheel getal zijn"}, 400
 
-    if not is_positive_number(avg_turn_seconds):
-        return {"error": "gemiddelde beurtduur moet een positief getal zijn (seconden)"}, 400
-
     conn = get_db()
+
+    seed_avgs = [get_seed_avg(conn, p, game_type) for p in players]
+    avg_moyenne = sum(seed_avgs) / len(seed_avgs)
+
+    if avg_turn_seconds is None or not is_positive_number(avg_turn_seconds):
+        avg_turn_seconds = estimate_turn_duration(avg_moyenne)
 
     estimate = estimate_max_turns(
         conn, players, game_type, duration_minutes, int(num_tables), avg_turn_seconds
@@ -898,6 +1166,13 @@ def tournament_data(tournament_id):
     if not trow:
         return {"error": "tournooi niet gevonden"}, 404
 
+    os.makedirs(REPORT_DIR, exist_ok=True)
+    reports = sorted(
+        (f for f in os.listdir(REPORT_DIR) if f.startswith(f"tournooi_{tournament_id}_") and f.lower().endswith(".pdf")),
+        reverse=True
+    )
+    report_file = reports[0] if reports else None
+
     if trow["format"] == "knockout":
         round_numbers = sorted({
             row["group_no"] for row in conn.execute(
@@ -916,8 +1191,6 @@ def tournament_data(tournament_id):
         }
 
         champion = tournament_champion(conn, tournament_id) if trow["status"] == "done" else None
-        report_file = None
-
         return {
             "tournament": dict(trow),
             "groups": groups,
@@ -942,14 +1215,9 @@ def tournament_data(tournament_id):
         }
 
     champion = None
-    report_file = None
-    if trow["status"] == "done" and final:
-        champion = final["standings"][0]["player"]
-        reports = sorted(
-            (f for f in os.listdir(REPORT_DIR) if f.startswith(f"tournooi_{tournament_id}_")),
-            reverse=True
-        )
-        report_file = reports[0] if reports else None
+    if trow["status"] == "done":
+        standings = final["standings"] if final else groups.get(1, {}).get("standings", [])
+        champion = standings[0]["player"] if standings else None
 
     return {
         "tournament": dict(trow),
@@ -1019,7 +1287,7 @@ def tournament_result(tournament_id):
 
     winner, points1, points2 = compute_result(
         seed_avg1, seed_avg2, caramboles1, caramboles2,
-        turn_reached1, turn_reached2, turns_played
+        match["target1"], match["target2"], turn_reached1, turn_reached2, turns_played
     )
 
     if trow["format"] == "knockout" and winner == "draw" and not is_round_robin_round(conn, tournament_id, match["group_no"]):
@@ -1172,7 +1440,8 @@ def tournament_finish(tournament_id):
         conn.execute("UPDATE tournaments SET status='done' WHERE id=?", (tournament_id,))
         conn.commit()
 
-        return {"ok": True, "champion": champion, "report": None}
+        report_file = generate_tournament_report(conn, tournament_id)
+        return {"ok": True, "champion": champion, "report": report_file}
 
     final_matches = matches_for_group(conn, tournament_id, 0)
 
@@ -1206,5 +1475,7 @@ def tournament_delete(tournament_id):
     conn.execute("DELETE FROM tournaments WHERE id=?", (tournament_id,))
 
     conn.commit()
+    if session.get("selected_tournament_id") == tournament_id:
+        session.pop("selected_tournament_id", None)
 
     return {"ok": True}

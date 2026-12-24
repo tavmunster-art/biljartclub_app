@@ -1,8 +1,10 @@
+import csv
+import io
 import os
 import shutil
 import socket
+import sqlite3
 import subprocess
-import threading
 import sys
 import math
 from datetime import datetime
@@ -10,6 +12,8 @@ from urllib.parse import urlsplit
 
 from flask import (
     Blueprint,
+    Response,
+    current_app,
     render_template,
     request,
     redirect,
@@ -24,6 +28,9 @@ from app.database import (
     REPORT_DIR,
     delete_pending_result
 )
+from app.member_snapshot import write_member_snapshot
+from app.paths import MEMBER_SNAPSHOT_PATH, PLAYERS_EXPORT_PATH
+from app.server import schedule_server_shutdown
 from app.auth import (
     change_coordinator_password,
     coordinator_required,
@@ -231,10 +238,19 @@ def login():
     return render_template("login.html", error=None)
 
 
-@main_bp.route("/logout")
+@main_bp.route("/logout", methods=["GET", "POST"])
+@coordinator_required
 def logout():
+    if request.method == "GET":
+        return render_template("club_logout.html")
+    try:
+        write_member_snapshot(_players_for_export(), PLAYERS_EXPORT_PATH)
+    except (OSError, sqlite3.Error):
+        current_app.logger.exception("Spelers-CSV opslaan mislukt")
+        return {"error": "Spelers-CSV opslaan mislukt. De server blijft actief."}, 500
+    schedule_server_shutdown()
     session.pop("coordinator_authenticated", None)
-    return redirect("/login")
+    return {"ok": True, "path": PLAYERS_EXPORT_PATH}
 
 
 @main_bp.route("/coordinator/password", methods=["POST"])
@@ -261,6 +277,23 @@ def change_password():
 @main_bp.route("/coordinator")
 @coordinator_required
 def coordinator():
+    return render_template(
+        "coordinator.html",
+        players=_player_rows(),
+        matches=list(ACTIVE_MATCHES.values()),
+        pending=list(PENDING_RESULTS.values()),
+        server_ip=get_server_ip(),
+        server_port=int(os.environ.get("APP_PORT", "5000"))
+    )
+
+
+@main_bp.route("/coordinator/admin")
+@coordinator_required
+def coordinator_admin():
+    return render_template("admin.html", players=_player_rows())
+
+
+def _player_rows():
 
     conn = get_db()
 
@@ -279,27 +312,15 @@ def coordinator():
         avg_libre = r["avg_libre"] or 0.5
         avg_band  = r["avg_band"] or 0.5
 
-        target_libre = int(avg_libre * turns)
-        target_band  = int(avg_band * turns)
-
         players.append({
             "name": r["name"],
             "avg_libre": round(avg_libre, 3),
             "avg_band": round(avg_band, 3),
-            "target_libre": target_libre,
-            "target_band": target_band
+            "target_libre": int(avg_libre * turns),
+            "target_band": int(avg_band * turns)
         })
 
-    matches = list(ACTIVE_MATCHES.values())
-    pending = list(PENDING_RESULTS.values())
-
-    return render_template(
-        "coordinator.html",
-        players=players,
-        matches=matches,
-        pending=pending,
-        server_ip=get_server_ip()
-    )
+    return players
 
 
 # =========================================
@@ -481,7 +502,52 @@ def add_player():
 
         conn.commit()
 
-    return redirect("/")
+    return redirect("/coordinator/admin")
+
+
+@main_bp.route("/players/export.csv")
+@coordinator_required
+def export_players_csv():
+    players = _players_for_export()
+    output = io.StringIO(newline="")
+    writer = csv.writer(output)
+    writer.writerow(["name", "avg_libre", "avg_band"])
+    for player in players:
+        writer.writerow([player["name"], player["avg_libre"], player["avg_band"]])
+
+    return Response(
+        "\ufeff" + output.getvalue(),
+        content_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": "attachment; filename=biljartspelers.csv"}
+    )
+
+
+def _players_for_export():
+    conn = get_db()
+    players = conn.execute(
+        "SELECT name, avg_libre, avg_band FROM players ORDER BY name"
+    ).fetchall()
+    result_averages = conn.execute("""
+        SELECT player, game_type, SUM(total) AS total, SUM(turns) AS turns
+        FROM results
+        GROUP BY player, game_type
+    """).fetchall()
+
+    averages = {}
+    for row in result_averages:
+        if row["turns"]:
+            averages.setdefault(row["player"], {})[row["game_type"]] = row["total"] / row["turns"]
+
+    exported = []
+    for player in players:
+        current = averages.get(player["name"], {})
+        exported.append({
+            "name": player["name"],
+            "avg_libre": current.get("libre", player["avg_libre"] if player["avg_libre"] is not None else 0.5),
+            "avg_band": current.get("band", player["avg_band"] if player["avg_band"] is not None else 0.5)
+        })
+    return exported
+
 
 @main_bp.route("/players/delete", methods=["POST"])
 @coordinator_required
@@ -766,6 +832,11 @@ def close_season():
             WHERE name=?
         """, (avg_libre, avg_band, name))
 
+    snapshot_players = conn.execute(
+        "SELECT name, avg_libre, avg_band FROM players ORDER BY name"
+    ).fetchall()
+    write_member_snapshot(snapshot_players, MEMBER_SNAPSHOT_PATH)
+
     # =========================================
     # PURGE
     # =========================================
@@ -924,10 +995,5 @@ def help_page():
 @main_bp.route("/shutdown", methods=["POST"])
 @coordinator_required
 def shutdown_server():
-
-    def stop():
-        os._exit(0)
-
-    threading.Timer(1, stop).start()
-
+    schedule_server_shutdown()
     return {"ok": True}

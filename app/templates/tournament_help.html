@@ -1,6 +1,7 @@
 <!DOCTYPE html>
-<html>
+<html lang="nl">
 <head>
+<meta charset="utf-8">
 <title>Tournooi - Uitleg</title>
 <link rel="stylesheet" href="/static/css/help.css">
 </head>
@@ -16,6 +17,25 @@ moet deze pagina worden bijgewerkt zodat ze de actuele situatie blijft weergeven
 </div>
 
 <div class="section">
+
+<h2>🔹 0. Twee schermen</h2>
+<p>De tournooi-app werkt met twee schermen, te wisselen via de tabbalk bovenaan:</p>
+<ul>
+  <li><strong>Beheer</strong>: administratie en type tournooi. Hier kies je de
+      deelnemers (zoeken, Alles/Geen, extra deelnemers toevoegen of CSV
+      importeren), stel je naam, soort (Libre/Band), maximaal aantal beurten en
+      planning in, bereken je de aanbeveling en maak je het tournooi aan. Onderaan
+      staat de lijst met tournooien, met de knoppen "Wedstrijden" en
+      "Verwijderen".</li>
+  <li><strong>Wedstrijden</strong>: registreer de uitslagen van het op Beheer gekozen tournooi
+      per partij (caramboles en beurten, Opslaan of Corrigeren). Hier staan ook
+      de stand per groep of ronde en de knoppen voor de volgende ronde, de
+      finale en het afsluiten van het tournooi.</li>
+</ul>
+<p>Na het aanmaken van een tournooi ga je automatisch naar het scherm Wedstrijden.</p>
+<p>Kies een bestaand toernooi op Beheer met de knop Wedstrijden. Die keuze blijft actief wanneer je tussen de twee schermen wisselt. Op Beheer maak of herstel je een backup van alle toernooigegevens en maak je een tussen- of eindrapport van het gekozen toernooi. Een herstel vervangt alle huidige toernooigegevens.</p>
+<p>Bij het starten vervangt de toernooi-app de deelnemerslijst door de gedeelde clubspelerslijst, als deze beschikbaar en geldig is. Extra deelnemers die niet op die lijst staan, moeten na een herstart opnieuw worden toegevoegd. Bestaande toernooien en uitslagen blijven behouden. Ontbreekt het bestand of is het ongeldig, dan blijft de bestaande lijst behouden en verschijnt een melding.</p>
+<p>Uitloggen vraagt om bevestiging en stopt vervolgens de toernooi-server voor alle aangesloten gebruikers. Opgeslagen toernooien en resultaten blijven behouden.</p>
 
 <h2>🔹 1. Opzet</h2>
 <p>
@@ -175,9 +195,10 @@ caramboles halen: <em>moyenne &times; maximaal aantal beurten</em>.
 <h2>🔹 6. Weerstandspunten</h2>
 <p>
 De weerstandspunten van een speler in een groep zijn de som van de moyennes
-van al zijn tegenstanders in die groep. Bij een gelijke stand in punten
-worden de weerstandspunten opgeteld bij de matchpunten; de speler met het
-grootste totaal eindigt hoger.
+van al zijn tegenstanders in die groep. Bij een gelijke stand in punten en
+quotiënt beslissen de weerstandspunten: de speler met het
+<strong>laagste</strong> totaal eindigt hoger, zodat de speler die tegen het
+zwakste veld speelde niet wordt bevoordeeld.
 </p>
 
 <h2>🔹 7. Finale</h2>
@@ -243,8 +264,8 @@ finale.
       (vrijloting) en gaat automatisch door naar de volgende ronde</li>
   <li>Vanaf ronde 2 krijgt de speler met het <strong>hoogste partijmoyenne uit
       de vorige ronde</strong> de bye</li>
-  <li>In ronde 1 is nog geen partij gespeeld; dan krijgt de laagst geplaatste
-      speler de bye</li>
+  <li>In ronde 1 is nog geen partij gespeeld; dan krijgt de speler met de
+      <strong>hoogste rankingmoyenne</strong> de bye</li>
 </ul>
 
 <h3>10.3 Gelijkspel in een knock-outronde</h3>
@@ -254,8 +275,9 @@ doorgaan. Bij een gelijke stand wordt de partij daarom automatisch beslist,
 in deze volgorde:
 </p>
 <ul>
-  <li>de speler met het hoogste partijmoyenne van déze partij wint</li>
-  <li>bij gelijke partijmoyennes wint de speler met de meeste weerstandspunten</li>
+  <li>de speler met het hoogste quotiënt <em>partijmoyenne &divide;
+      rankingmoyenne</em> van déze partij wint</li>
+  <li>bij gelijke quotiënten wint de speler met de minste weerstandspunten</li>
   <li>zijn ook de weerstandspunten gelijk, dan beslist het lot: beide spelers
       krijgen een willekeurig getal en de hoogste wint</li>
 </ul>
@@ -287,10 +309,10 @@ controleren is of de gelijkspel-regels correct worden toegepast.
   <li>Blijven er 3 spelers over, dan speelt de laatste ronde als een
       round-robin (ieder tegen ieder), net als bij een gewone groepsfase met
       finale: hier <strong>mag</strong> een partij wél gelijk eindigen</li>
-  <li>Eindigt de round-robin-stand na punten én weerstandspunten nog gelijk,
-      dan gelden opnieuw de knock-out-regels om de tournooiwinnaar te bepalen:
-      eerst het hoogste (gemiddelde) partijmoyenne van die ronde, anders het
-      lot</li>
+  <li>Eindigt de round-robin-stand na punten nog gelijk, dan gelden opnieuw de
+      knock-out-regels om de tournooiwinnaar te bepalen: eerst het hoogste
+      quotiënt partijmoyenne/rankingmoyenne van die ronde, dan de laagste
+      weerstand, anders het lot</li>
 </ul>
 
 </div>

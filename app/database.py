@@ -63,9 +63,7 @@ def delete_pending_result(match_id):
 # =========================================
 # INIT DATABASE
 # =========================================
-def init_db():
-
-
+def init_db(include_tournament=False):
     conn = get_db()
 
     # spelers
@@ -112,52 +110,52 @@ def init_db():
     )
     """)
 
-    # tournooien
-    conn.execute("""
-    CREATE TABLE IF NOT EXISTS tournaments (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT NOT NULL,
-        game_type TEXT NOT NULL,
-        max_turns INTEGER NOT NULL,
-        status TEXT NOT NULL DEFAULT 'groups',
-        created_at TEXT
-    )
-    """)
+    if include_tournament:
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS tournaments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            game_type TEXT NOT NULL,
+            max_turns INTEGER NOT NULL,
+            status TEXT NOT NULL DEFAULT 'groups',
+            created_at TEXT
+        )
+        """)
 
-    tournament_columns = {row["name"] for row in conn.execute("PRAGMA table_info(tournaments)")}
-    if "format" not in tournament_columns:
-        conn.execute("ALTER TABLE tournaments ADD COLUMN format TEXT NOT NULL DEFAULT 'groups'")
+        tournament_columns = {row["name"] for row in conn.execute("PRAGMA table_info(tournaments)")}
+        if "format" not in tournament_columns:
+            conn.execute("ALTER TABLE tournaments ADD COLUMN format TEXT NOT NULL DEFAULT 'groups'")
 
-    conn.execute("""
-    CREATE TABLE IF NOT EXISTS tournament_players (
-        tournament_id INTEGER NOT NULL,
-        player TEXT NOT NULL,
-        seed_avg REAL NOT NULL,
-        group_no INTEGER NOT NULL,
-        PRIMARY KEY (tournament_id, player)
-    )
-    """)
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS tournament_players (
+            tournament_id INTEGER NOT NULL,
+            player TEXT NOT NULL,
+            seed_avg REAL NOT NULL,
+            group_no INTEGER NOT NULL,
+            PRIMARY KEY (tournament_id, player)
+        )
+        """)
 
-    conn.execute("""
-    CREATE TABLE IF NOT EXISTS tournament_matches (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        tournament_id INTEGER NOT NULL,
-        group_no INTEGER NOT NULL,
-        player1 TEXT NOT NULL,
-        player2 TEXT NOT NULL,
-        target1 INTEGER,
-        target2 INTEGER,
-        turns_played INTEGER,
-        caramboles1 INTEGER,
-        caramboles2 INTEGER,
-        turn_reached1 INTEGER,
-        turn_reached2 INTEGER,
-        points1 REAL,
-        points2 REAL,
-        winner TEXT,
-        status TEXT NOT NULL DEFAULT 'pending'
-    )
-    """)
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS tournament_matches (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tournament_id INTEGER NOT NULL,
+            group_no INTEGER NOT NULL,
+            player1 TEXT NOT NULL,
+            player2 TEXT NOT NULL,
+            target1 INTEGER,
+            target2 INTEGER,
+            turns_played INTEGER,
+            caramboles1 INTEGER,
+            caramboles2 INTEGER,
+            turn_reached1 INTEGER,
+            turn_reached2 INTEGER,
+            points1 REAL,
+            points2 REAL,
+            winner TEXT,
+            status TEXT NOT NULL DEFAULT 'pending'
+        )
+        """)
 
     conn.commit()
 

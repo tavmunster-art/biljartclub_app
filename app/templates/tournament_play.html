@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Toernooi - Wedstrijden</title>
+<link rel="stylesheet" href="/static/css/tournament.css">
+</head>
+<body>
+
+<header class="topbar">
+  <h1>🎱 Toernooi</h1>
+  <nav class="tabs">
+    <a class="tab" href="/tournament">Beheer</a>
+    <a class="tab active" href="/tournament/play">Wedstrijden</a>
+  </nav>
+  <div class="topbar-links">
+    <a href="/tournament/help" target="_blank">Help</a>
+    <a href="/logout">Uitloggen</a>
+  </div>
+</header>
+
+<main class="page">
+
+  <div id="tournamentDetail" data-tournament-id="{{ selected_tournament_id or '' }}">
+    {% if not selected_tournament_id %}
+    <section class="card"><p>Kies een toernooi op het scherm <a href="/tournament">Beheer</a>.</p></section>
+    {% endif %}
+  </div>
+
+</main>
+
+<script src="/static/js/tournament_play.js"></script>
+</body>
+</html>

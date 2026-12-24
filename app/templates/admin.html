@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Biljartclub - Administratie</title>
+<link rel="stylesheet" href="/static/css/tournament.css">
+<link rel="stylesheet" href="/static/css/club.css">
+</head>
+<body>
+
+{% set active = 'admin' %}
+{% include '_club_nav.html' %}
+
+<main class="page admin-page">
+  <details class="admin-group">
+    <summary><h2>Speler administratie</h2></summary>
+    <div class="admin-content">
+      <div class="grid admin-grid">
+        <section class="card">
+          <h2>Nieuwe speler</h2>
+          <form method="POST" action="/players/add">
+            <div class="field-grid">
+              <label class="wide">Naam<input name="name" placeholder="Naam speler" required></label>
+              <label>Libre moyenne<input name="avg_libre" type="number" min="0" step="0.01" required></label>
+              <label>Band moyenne<input name="avg_band" type="number" min="0" step="0.01" required></label>
+            </div>
+            <div class="actions">
+              <button type="submit" class="btn btn-primary">Toevoegen</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="card">
+          <h2>Moyenne wijzigen</h2>
+          <p class="hint">Bijvoorbeeld na een backup-herstel, zodat de te maken caramboles weer kloppen.</p>
+          <div class="field-grid">
+            <label class="wide">Speler
+              <select id="avgPlayerSelect" onchange="fillAverageInputs()">
+                {% for p in players %}
+                <option value="{{ p.name }}" data-libre="{{ p.avg_libre }}" data-band="{{ p.avg_band }}">{{ p.name }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label>Libre moyenne<input id="editAvgLibre" type="number" min="0" step="0.01"></label>
+            <label>Band moyenne<input id="editAvgBand" type="number" min="0" step="0.01"></label>
+          </div>
+          <div class="actions">
+            <button class="btn btn-primary" onclick="updatePlayerAverages()">Opslaan moyenne</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Spelers verwijderen</h2>
+          <p class="hint">Verwijderen wist ook de resultaten van deze speler.</p>
+          <div class="players-box">
+            {% for p in players %}
+            <div class="player-row">
+              <span>{{ p.name }}</span>
+              <button type="button" class="btn btn-danger btn-small" data-name="{{ p.name }}" onclick="deletePlayer(this.dataset.name)">Verwijderen</button>
+            </div>
+            {% else %}
+            <p class="hint">Geen spelers aanwezig.</p>
+            {% endfor %}
+          </div>
+        </section>
+      </div>
+    </div>
+  </details>
+
+  <details class="admin-group">
+    <summary><h2>Rapportage</h2></summary>
+    <div class="admin-content">
+      <div class="grid admin-grid">
+        <section class="card">
+          <h2>Clubdag: backup en rapport</h2>
+          <p class="hint">Het tussenrapport bevat alle resultaten van het lopende seizoen.</p>
+          <div class="actions">
+            <button class="btn" onclick="makeBackup()">Maak backup</button>
+            <button class="btn" onclick="generateReport()">Maak rapport</button>
+          </div>
+          <div id="reportList" class="report-list"></div>
+          <h3>Backup herstellen</h3>
+          <div class="inline">
+            <select id="backupList" aria-label="Backup kiezen"></select>
+            <button class="btn" onclick="restoreBackup()">Herstel backup</button>
+          </div>
+        </section>
+
+        <section class="card danger-zone">
+          <h2>Seizoen: backup en rapport</h2>
+          <p class="hint">Seizoen afsluiten maakt eerst een rapport en backup en wist daarna alle resultaten.</p>
+          <div class="actions">
+            <button class="btn btn-danger" onclick="closeSeason()">Seizoen afsluiten</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </details>
+
+  <details class="admin-group">
+    <summary><h2>Instellingen</h2></summary>
+    <div class="admin-content">
+      <div class="grid admin-grid">
+        <section class="card">
+          <h2>Aantal beurten</h2>
+          <label>Max beurten<input id="turnsInput" type="number" min="0" step="1"></label>
+          <div class="actions">
+            <button class="btn btn-primary" onclick="saveTurns()">Opslaan</button>
+          </div>
+        </section>
+
+        <section class="card">
+          <h2>Coördinator-wachtwoord</h2>
+          <div class="field-grid">
+            <label class="wide">Huidig wachtwoord<input id="currentPassword" type="password"></label>
+            <label>Nieuw wachtwoord<input id="newPassword" type="password"></label>
+            <label>Herhaal nieuw wachtwoord<input id="confirmPassword" type="password"></label>
+          </div>
+          <div class="actions">
+            <button class="btn" onclick="changePassword()">Wachtwoord wijzigen</button>
+          </div>
+        </section>
+      </div>
+    </div>
+  </details>
+</main>
+
+<script src="/static/js/coordinator.js"></script>
+</body>
+</html>
